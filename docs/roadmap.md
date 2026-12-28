@@ -18,7 +18,7 @@ Sin código y sin publicar.
 |---|---|---|
 | SH-1 | DDD: borradores, respuestas de la persona y versión final; términos al glosario | hecho (2026-12-28) |
 | SH-2 | Este roadmap y la regla de ramas (D-11) | hecho (2026-12-28) |
-| SH-3 | Alta del repo en `gvsd` y aviso a los repos del [mapa](ddd.md#4-mapa-con-los-demás-repos) | pendiente |
+| SH-3 | Alta del repo en `gvsd` y aviso a los repos del [mapa](ddd.md#4-mapa-con-los-demás-repos) | hecho (2026-12-28) |
 
 ## `0.1` «Ver»
 
