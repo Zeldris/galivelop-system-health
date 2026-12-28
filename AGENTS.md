@@ -144,9 +144,15 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
 - Instalar: —.
 - **Qué es:** `gvsh`, el cuidado de la máquina (Steam Deck con SteamOS). El diseño está en [`docs/ddd.md`](docs/ddd.md)
   y manda sobre lo que se programe; el orden, en [`docs/roadmap.md`](docs/roadmap.md). Tareas `SH-<n>`.
+- **Prioridad (D-12):** optimizar la máquina para que sea lo más útil posible a los repos Galivelop; lo demás va detrás.
 - **La máquina de desarrollo es la de producción.** Una sesión no cambia el sistema (ajustes, servicios, paquetes,
   borrados fuera del repo) sin que la persona confirme esa acción concreta. Leer el estado sí se puede.
-- **Sin `sudo` desde una sesión ni desde `gvsh`:** lo que pide root se deja escrito para que lo lance la persona.
+- **Ramas (D-11):** rama de trabajo `claude/sh-<n>-<tema>` → PR → `version/x.y.z` → PR → `main`; nunca de trabajo a `main`.
+  La de versión sale de `main` al abrir la versión. El PR de una tarea pide CI en verde y la fase 1 (revisión de su
+  diff); las fases 2 y 3, una vez por versión, antes de su PR a `main`. Los dos se fusionan con confirmación de la
+  persona. Desde `0.1.0`, etiqueta `vX.Y.Z` tras fusionar en `main`.
+- **Sin `sudo` desde una sesión ni desde `gvsh`:** se pide a la persona o se apunta en [`docs/sudo.md`](docs/sudo.md);
+  ella lo lanza y lo marca, y la sesión lo comprueba después.
 - **Los demás repos se leen, nunca se modifican:** lo que necesiten cambiar se les pide por `gvsd`, con el visto bueno de
   la persona.
 - **Repo público:** nada de nombres de clientes, repos privados sin publicar, rutas privadas ni identificadores de la

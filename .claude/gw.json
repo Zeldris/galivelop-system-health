@@ -271,10 +271,10 @@
   ],
   "worktreeDir": "",
   "reviewMark": "docs/records/reviewed.txt",
-  "requireRetro": false,
+  "requireRetro": true,
   "agentSignatures": false,
   "commitFormat": "free",
-  "commitRefs": false,
+  "commitRefs": true,
   "commitNext": true,
   "commitTypes": [
     "feat",
@@ -294,7 +294,7 @@
   "agentModelNames": [],
   "agentModelShapes": [],
   "agentSignaturePatterns": [],
-  "refsSources": [],
+  "refsSources": ["docs/roadmap.md"],
   "keepLegacyPaths": false,
   "recordsDir": "docs/records",
   "proposalsDir": "docs/proposals",
@@ -347,7 +347,9 @@
     "^(LICENSE(-content)?(\\.md)?|THIRD-PARTY\\.md)$"
   ],
   "roadmap": false,
-  "roadmapFiles": [],
+  "roadmapFiles": [
+    {"path": "docs/roadmap.md", "done": "hecho", "open": ["pendiente", "en curso"]}
+  ],
   "selector": {
     "cases": []
   },
