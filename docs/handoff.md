@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-3-gvsd`, hacia `version/0.0.0` por PR |
-| **Fase / tarea** | `0.0`: SH-1, SH-2 y SH-3 hechas. SH-3: repo dado de alta en `gvsd` como `system-health` y 14 avisos mandados (ids en «Hecho»); solo esperan acuse, no bloquean nada |
-| **Último punto estable** | el último commit de `claude/sh-3-gvsd`: SH-3 cerrada |
-| **Siguiente paso** | fusionar el PR de `claude/sh-3-gvsd` a `version/0.0.0` con el visto bueno de la persona; después, las fases 2 y 3 y el PR de `version/0.0.0` a `main` |
+| **Rama** | `claude/sh-3-cierre-0.0.0`, hacia `version/0.0.0` por PR: solo el cierre de la versión |
+| **Fase / tarea** | `0.0`: SH-1, SH-2 y SH-3 hechas y en `version/0.0.0` (PR #1 y #2, `841ad80`). Los 14 avisos de `gvsd` solo esperan acuse. Falta cerrar la versión |
+| **Último punto estable** | el último commit de `claude/sh-3-cierre-0.0.0`, que sale de `841ad80` |
+| **Siguiente paso** | cerrar la `0.0`: fase 2 (`gw-opt-tokens` y `retro`, presentada a la persona), fase 3 (marca de revisión) y PR de `version/0.0.0` a `main`, con su confirmación; luego, abrir `version/0.1.0` con SH-4 |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde |
 
 ## Para la próxima publicación
