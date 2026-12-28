@@ -1,7 +1,7 @@
 # Roadmap
 
-El orden en que se entrega `gvsh`. El diseño está en el [DDD](ddd.md); los hitos, en su
-[§8](ddd.md#8-escalera-de-hitos). Cada tarea tiene un id `SH-<n>` que nunca se reutiliza. Estados: `pendiente`,
+El orden en que se entrega `gvsh`. El diseño está en el [DDD](ddd.md); las versiones, en su
+[§9](ddd.md#9-versiones). Cada tarea tiene un id `SH-<n>` que nunca se reutiliza. Estados: `pendiente`,
 `en curso`, `esperando <qué>`, `hecho`, `descartada`. Semver; mientras sea `0.x`, lo que rompe sube la menor.
 
 ## `0.0` «Diseño»

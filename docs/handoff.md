@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-1-ddd` |
-| **Fase / tarea** | SH-1: DDD en borrador 1, sin revisar con la persona |
-| **Último punto estable** | el primer commit de la rama: workflow v0.11.0 aplicado y DDD en borrador 1 |
-| **Siguiente paso** | la persona responde Q-1 a Q-10 (`docs/questions.md`); con eso, integrar las respuestas en `docs/ddd.md` como decisiones, pasar los términos a `GLOSSARY.md` y cerrar SH-1 |
+| **Fase / tarea** | SH-1: DDD en borrador 2, con las respuestas a Q-1 a Q-10 integradas (D-1 a D-11). Falta el roadmap por versiones (SH-2) y escribir la regla de ramas (D-11) en `AGENTS.md` |
+| **Último punto estable** | el commit del borrador 2 del DDD y de `docs/sudo.md` |
+| **Siguiente paso** | con lo que usen los demás repos para nombrar ramas de versión, repartir el DDD §9 en tareas `SH-<n>` en `docs/roadmap.md`, escribir el flujo rama de trabajo → PR → rama de versión → PR → `main` en `AGENTS.md` y pasar los términos a `GLOSSARY.md`; después, la persona revisa el DDD |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde |
 
 ## Para la próxima publicación
@@ -20,7 +20,8 @@ El workflow y el DDD final, cuando la persona cierre SH-1. `main` se crea entonc
 
 ## Hecho (5 últimas)
 
-1. 2026-12-28 — workflow v0.11.0 aplicado; DDD en borrador 1 tras leer los repos Galivelop y medir la máquina.
+1. 2026-12-28 — la persona responde Q-1 a Q-10; DDD en borrador 2 y cuaderno de root (`docs/sudo.md`).
+2. 2026-12-28 — workflow v0.11.0 aplicado; DDD en borrador 1 tras leer los repos Galivelop y medir la máquina.
 
 ## Pendiente
 
