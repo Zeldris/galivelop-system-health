@@ -1,16 +1,28 @@
 # DDD: galivelop-system-health
 
-> **Estado:** borrador 1 (2026-12-28), sin revisar con la persona. Las preguntas abiertas están en el
-> [§9](#9-preguntas-abiertas); lo que dependa de una lleva su número. Las medidas citadas salen de
+> **Estado:** aprobado por la persona el 2026-12-28, con la prioridad de D-12. Sus respuestas están integradas como
+> [decisiones](#decisiones). Las medidas citadas salen de
 > [la foto del 2026-12-28](records/estado-maquina-2026-12-28.md).
 
 Repositorio: `galivelop-system-health`. Orden y paquete: `gvsh`. Espacio de artefactos: `gvsh`.
 
 ## 1. Propósito
 
-Que la máquina de trabajo esté **sana, con sitio, bien ajustada y con todo lo que los repos necesitan**, y que cada
-cambio se entienda, se confirme y se pueda deshacer. Hoy la máquina es una Steam Deck con SteamOS que hace a la vez de
-consola, puesto de desarrollo y servidor de IA local.
+**Que la máquina sea lo más útil posible para los repos Galivelop.** Eso es lo prioritario: que cada repo tenga la memoria,
+el sitio, la potencia y las herramientas que necesita, y que sus tareas pesadas acaben antes y sin cuelgues. Tener la
+máquina sana, limpia y al día es el medio.
+
+Hoy es una Steam Deck con SteamOS que hace a la vez de consola, puesto de desarrollo y servidor de IA local. El MVP cubre
+la Deck y Linux; el diseño no cierra la puerta a ninguna otra máquina (D-1).
+
+**Cómo se decide qué va primero (D-12):**
+
+1. lo que desbloquea a un repo que hoy no puede trabajar;
+2. lo que mejora una carga real de un repo, medida; antes, si ayuda a varios;
+3. lo que mejora la máquina en general;
+4. lo demás: juegos, comodidad, estética.
+
+Si una mejora general perjudica a un repo, no se hace. Mientras la persona juega, manda el perfil de juego.
 
 **Por qué hace falta.** Los repos Galivelop ya se topan con los límites de la máquina, y cada uno los esquiva por su
 cuenta:
@@ -26,7 +38,8 @@ cuenta:
 
 **Éxito:**
 
-- una orden dice en menos de un minuto cómo está la máquina, qué le pasa y qué se puede hacer;
+- las cargas de los repos acaban antes, o caben donde no cabían, y lo demuestra una medida contra la de partida;
+- una orden dice en menos de un minuto cómo está la máquina, qué frena a cada repo y qué se puede hacer;
 - ningún repo vuelve a fallar por disco o `/tmp` llenos sin un aviso antes;
 - tras una actualización de SteamOS, una orden dice qué falta y otra lo repone;
 - cada mejora de rendimiento se queda solo si una medida de antes y después la respalda.
@@ -38,10 +51,12 @@ cuenta:
 | Sonda | `Probe` | Lee una cosa de la máquina, sin cambiar nada |
 | Lectura | `Reading` | Lo que devuelve una sonda: valor, unidad, hora y origen; o que no se pudo leer, y por qué |
 | Regla | `Rule` | Compara lecturas con un umbral y decide si hay hallazgo |
-| Hallazgo | `Finding` | Algo que conviene saber o arreglar: gravedad (`info`, `warning`, `critical`), lecturas que lo prueban y remedios |
+| Hallazgo | `Finding` | Algo que conviene saber o arreglar: gravedad (`info`, `warning`, `critical`), lecturas que lo prueban, repos a los que afecta y remedios |
 | Informe | `Report` | Los hallazgos y lecturas de un momento |
-| Remedio | `Remedy` | Una forma conocida de arreglar o mejorar algo: qué hace, riesgo, capa, cómo se comprueba y cómo se deshace |
-| Riesgo | `Risk` | `safe` (solo toca lo regenerable), `confirm` (pide confirmación) o `guided` (lo hace la persona con instrucciones) |
+| Remedio | `Remedy` | Una forma conocida de arreglar o mejorar algo: qué hace, permiso, capa, cómo se comprueba y cómo se deshace |
+| Permiso | `Permission` | Quién decide que un remedio se aplique: `auto` (beneficio seguro, va solo), `ask` (pide permiso), `root` (va al cuaderno de root) o `guided` (lo hace la persona a mano, con una guía) |
+| Beneficio seguro | `CertainBenefit` | Lo que cumple los cinco puntos del [§7](#7-permisos). Si uno falla o no se puede comprobar, no es seguro |
+| Cuaderno de root | `RootLog` | El archivo Markdown con las órdenes que piden `sudo`: la persona las lanza y las marca como lanzadas |
 | Capa | `Layer` | Dónde vive un cambio, y por tanto si sobrevive a una actualización ([§5](#5-capas-de-la-máquina)) |
 | Plan | `Plan` | Las acciones concretas que se harían ahora, con lo que ganan. No cambia nada |
 | Acción | `Action` | Un remedio aplicado a un objetivo concreto |
@@ -53,6 +68,11 @@ cuenta:
 | Necesidad | `Need` | Lo que un repo pide a la máquina: una herramienta, sitio libre, un servicio |
 | Ajuste | `Setting` | Un valor del sistema que se puede cambiar: potencia, GPU, intercambio, servicio |
 | Perfil | `Profile` | Un conjunto de ajustes con nombre para un uso: `balanced`, `ai-run`, `build`, `gaming` |
+| Capacidad | `Capability` | Algo que una máquina ofrece o no: batería, `steamosctl`, Steam, microSD. Sondas y remedios dicen cuáles necesitan |
+| Proceso parado | `IdleProcess` | Un proceso abierto que no está trabajando, según el [§7](#7-permisos) |
+| Carga | `Workload` | Una tarea pesada típica de un repo (una imagen, una compilación, un render), con su medida de partida: tiempo, memoria, disco y temperatura |
+| Freno | `Bottleneck` | Lo que limita una carga: memoria, disco, `/tmp`, GPU, CPU, temperatura o una herramienta que falta |
+| Equipo | `Equipment` | El hardware que la persona usa o tiene: lo que se detecta y lo que ella declara |
 | Ensayo | `Trial` | Un ajuste aplicado por un tiempo, con medidas de antes y después; acaba en «se queda» o «se deshace» |
 
 **Términos que se evitan.** «Optimizar» no es una acción: es un ajuste con su ensayo. «Parche» se separa en remedio
@@ -66,15 +86,20 @@ cuenta:
 3. **Espacio.** Zonas, dueños y clases: disco interno, microSD, `/tmp`, contenedores y Flatpak. Dice quién ocupa qué,
    cuánto se puede recuperar y qué conviene mover.
 4. **Aprovisionamiento.** Herramientas y necesidades. Compara lo que los repos piden con lo que hay, instala lo que
-   falta y lo repone tras una actualización de SteamOS.
-5. **Ajustes.** Perfiles y ensayos: potencia, GPU, CPU, intercambio, servicios de fondo, suspensión.
-6. **Vigilancia.** Repite el diagnóstico cada cierto tiempo, guarda el historial y avisa. No cierra procesos (Q-7).
-7. **Plataforma.** El adaptador que sabe de SteamOS y de la Deck. Los demás contextos hablan con él, no con `/sys` ni
-   con `steamosctl`. Otra máquina sería otro adaptador (Q-1).
+   falta y lo repone tras una actualización de SteamOS. El catálogo de necesidades vive en este repo (D-5).
+5. **Optimización (núcleo).** Cargas, frenos, perfiles y ensayos: qué limita a cada repo y qué ajuste lo mejora de
+   verdad (memoria, intercambio, GPU, CPU, potencia, servicios de fondo, suspensión).
+6. **Vigilancia.** Repite el diagnóstico cada cierto tiempo, guarda el historial, avisa y cierra procesos parados.
+7. **Juegos.** Todo lo de jugar en la Deck: biblioteca y en qué disco va cada juego, cachés de shaders, versiones de
+   Proton, perfil por juego y copia de las partidas (D-10).
+8. **Equipo.** El hardware que la persona usa o tiene, su estado y sus mejoras: disco, microSD, batería, refrigeración,
+   base, mandos, BIOS. Da guías con compatibilidad, fecha y fuente (D-8).
+9. **Plataforma.** Los adaptadores: `steamos` y `linux` en el MVP. Cada uno declara sus capacidades, y los demás
+   contextos hablan con él, no con `/sys` ni con `steamosctl`. Otra máquina es otro adaptador.
 
-El **hardware** (disco mayor, microSD, refrigeración, batería, base) no es un contexto: son remedios `guided` que salen
-de un hallazgo. Por ejemplo, un disco lleno sin nada más que recuperar lleva a «disco mayor», con la compatibilidad, la
-fecha y la fuente (Q-8).
+**Piezas del producto:** el motor es la orden `gvsh`, en Python ≥ 3.10 y solo con la biblioteca estándar, porque corre en
+el SteamOS de solo lectura. El **frente propio** será una aplicación en Freya, entregada como AppImage. No decide nada:
+llama a `gvsh` y pinta su JSON, igual que harán GVTerm y galivelop-ade (D-9).
 
 ## 4. Mapa con los demás repos
 
@@ -85,13 +110,13 @@ La regla: **si un repo ya es dueño de algo, `gvsh` lo lee o se lo pide; no lo r
 | `galivelop-runtime` (`gvrun`) | Turnos de GPU y CPU, cola, espera de memoria, descarga de modelos de Ollama | Lee `gvrun status --json` y coge turno para lo pesado. Nunca crea otro bloqueo |
 | `galivelop-models` (`gmod`) | Descripción del hardware, qué modelo cabe, inventario de modelos y repetidos | Consume `gmod detect` y `gmod inventory` |
 | `galivelop-marketplace` (`gvmarket`) | Instalar, actualizar y quitar productos Galivelop | Lo usa. `gvsh` instala lo que va debajo: compiladores, motores, contenedores |
-| `galivelop-terminal` (GVTerm) | Panel en vivo y limpieza diaria (`limpiar.py`) | Le da datos en JSON para el panel; la limpieza, a decidir (Q-4) |
+| `galivelop-terminal` (GVTerm) | Panel en vivo y limpieza diaria (`limpiar.py`) | Le da datos en JSON para el panel. La limpieza pasa a `gvsh` cuando la suya funcione; hasta entonces sigue la de GVTerm (D-4) |
 | `galivelop-watch` (`gvwatch`) | Análisis de los registros del agente de código | No lo toca |
 | `galivelop-developer` | Vigilante de temperatura y memoria de sus propias tareas, y el servicio de Ollama | No lo sustituye; no arranca otro Ollama |
-| `galivelop-ade` | Vista de servicios, bloqueos y sesiones (prevista) | Le ofrece el informe en JSON |
+| `galivelop-ade` | Vista de servicios, bloqueos y sesiones (prevista) | Le ofrece informe, planes y avisos en JSON, para que los pinte y lance las mismas órdenes |
 | Generadores (imagen, voz, música, vídeo, animación) | Sus modelos, proyectos y entregas | Mide sus zonas y avisa; borrar lo decide cada uno |
 | `galivelop-artifacts` (`gart`) | Formato y validador de los esquemas | Publica los suyos como `gvsh.*` |
-| `galivelop-shared-dealer` (`gvsd`) | Mensajes entre repos | Por ahí pide cambios y avisa |
+| `galivelop-shared-dealer` (`gvsd`) | Mensajes entre repos | Por ahí se habla con todos: pedir cambios, avisar y pedir que alguien pare una tarea (D-5, D-7) |
 
 ## 5. Capas de la máquina
 
@@ -102,55 +127,90 @@ Cada cambio dice en qué capa vive. Se elige la primera que sirva.
 | `home` | `~/.local`, `systemd --user` | Sí | La preferida: binarios con versión fijada y sha256 |
 | `flatpak` | Flatpak | Sí | Aplicaciones de escritorio y SDK |
 | `box` | Contenedor de distrobox o podman | Sí | Compiladores y bibliotecas que SteamOS no trae |
-| `etc-kept` | `/etc`, dentro de lo que SteamOS conserva | Sí, si está en su lista | Pide root: `guided` |
+| `etc-kept` | `/etc`, dentro de lo que SteamOS conserva | Sí, si está en su lista | Pide root: al cuaderno |
 | `rootfs` | `/usr`, con `pacman` | **No** | Prohibida |
-| `firmware` | BIOS | Sí | Fuera de la v1 (Q-8) |
+| `firmware` | BIOS | Sí | Solo `guided`: lo hace la persona |
 
 Un binario hecho en un contenedor puede no arrancar en SteamOS si su glibc es más nueva: toda herramienta se comprueba
-en la capa donde se va a usar.
+en la capa donde se va a usar. En un Linux que no sea SteamOS, el adaptador dice qué capas tiene y cuáles
+sobreviven.
 
 ## 6. Modelo
 
 - **Raíces de agregado:** `Report` (inmutable), `Plan` (con sus `Action`), `Receipt` (inmutable), `Trial`.
 - **Catálogos con versión, en este repo:** reglas, remedios, herramientas, zonas conocidas, necesidades y perfiles. Son
   datos: añadir una herramienta o una zona no toca código.
-- **Flujo:** `Probe` → `Reading` → `Rule` → `Finding` → `Remedy` → `Plan` → confirmación → `Action` → comprobación →
+- **Flujo:** `Probe` → `Reading` → `Rule` → `Finding` → `Remedy` → `Plan` → permiso → `Action` → comprobación →
   `Receipt`.
-- **Estado local:** `~/.local/state/gvsh/` (historial, recibos, ensayos). Nada de la máquina va al repo.
+- **Estado local:** `~/.local/state/gvsh/` (historial, recibos, ensayos, equipo declarado y cuaderno de
+  root). Nada de la máquina va al repo.
 
 **Órdenes previstas:**
 
 | Orden | Qué hace |
 |---|---|
-| `gvsh check [--json]` | Diagnostica |
+| `gvsh check [<repo>] [--json]` | Diagnostica la máquina, o lo que frena a un repo. Ordena por lo que más ayuda a los repos |
 | `gvsh space [--json]` | Quién ocupa qué, por dueño y clase |
 | `gvsh plan [<hallazgo>]` | Enseña lo que haría |
-| `gvsh apply <plan>` | Lo hace, tras confirmar, y deja recibo |
+| `gvsh apply <plan>` | Lo hace, con el permiso que pida cada acción, y deja recibo |
 | `gvsh undo <recibo>` | Lo deshace |
 | `gvsh needs [<repo>]` | Qué le falta a la máquina para ese repo |
 | `gvsh ready [<repo>]` | ¿Se puede lanzar ahora algo pesado? Sitio, memoria, `/tmp`, temperatura |
+| `gvsh root` | Lo que hay en el cuaderno de root, y si lo marcado como lanzado surtió efecto |
 | `gvsh profile <nombre>` | Aplica un perfil |
+| `gvsh games` | Juegos: sitio, disco, Proton y partidas sin copia |
+| `gvsh gear` | Equipo: estado y mejoras posibles |
 
 **Artefactos:** `gvsh.report/0`, `gvsh.plan/0`, `gvsh.receipt/0`, `gvsh.need/0`. Provisionales hasta que un repo los
 consuma.
 
-## 7. Invariantes (cada una con su test)
+## 7. Permisos
+
+**`auto`: beneficio seguro (D-2).** `gvsh` lo hace solo y lo cuenta después. Tienen que cumplirse los cinco puntos, y
+comprobarse en ese momento:
+
+1. no se pierde nada que no se rehaga solo;
+2. el dueño se conoce y no lo está usando;
+3. no empeora otra cosa: ni rendimiento, ni batería, ni el trabajo de otro repo;
+4. no pide root ni toca datos personales;
+5. se puede comprobar después que ha ido bien.
+
+El catálogo dice qué remedios pueden ser `auto`, y esa lista la aprueba la persona al fusionar la versión que los trae.
+**Con cualquier duda, es `ask`.**
+
+**`root`: el cuaderno (D-3).** Cada entrada lleva qué hace, por qué, la orden exacta, cómo se deshace y una casilla. La
+persona la lanza cuando quiere y la marca; después `gvsh` comprueba si surtió efecto. Lo urgente, además, se pide en el
+momento. Hasta que exista `gvsh`, el cuaderno es [`docs/sudo.md`](sudo.md).
+
+**Procesos (D-7).** Uno está **parado** si no tiene turno en `gvrun`, no ha gastado CPU, GPU ni disco durante un rato, no
+atiende a nadie y el catálogo lo marca como cerrable. Entonces `gvsh` puede cerrarlo, pidiéndole que termine y sin
+forzarlo. Si está **trabajando**, nunca lo cierra: pide por `gvsd` al repo dueño que pare. Un mensaje de `gvsd` no es
+inmediato, así que en un caso crítico avisa a la vez a la persona en la pantalla.
+
+## 8. Invariantes (cada una con su test)
 
 1. **Diagnosticar no cambia nada:** ni archivos fuera de su estado local, ni ajustes, ni red.
-2. **Nada cambia sin un plan que se haya enseñado.** Solo lo `safe` puede ir sin confirmación, y solo si la persona lo
-   activó (Q-2).
-3. **Solo se borra lo `regenerable`**, con dueño conocido. Lo que no se reconoce se cuenta como desconocido y no se toca.
-4. **`output` y `personal` nunca se borran ni se mueven** desde `gvsh`: se avisa al dueño.
-5. **Antes de borrar se vuelve a mirar:** si la zona cambió desde el plan, está en uso o es un enlace simbólico, la
+2. **Nada cambia sin permiso:** o es un beneficio seguro con sus cinco puntos comprobados, o la persona dijo que sí a ese
+   plan.
+3. **Solo se borra sin preguntar lo `regenerable`**, con dueño conocido. Lo que no se reconoce se cuenta como desconocido
+   y no se toca.
+4. **`output` y `personal` nunca se borran** desde `gvsh`, tampoco las partidas guardadas. Moverlos o copiarlos es `ask`.
+5. **Antes de borrar o cerrar se vuelve a mirar:** si algo cambió desde el plan, está en uso o es un enlace simbólico, la
    acción se cancela.
-6. **Toda acción deja recibo** y se puede deshacer, o dice antes de confirmar que no se puede.
-7. **`gvsh` no ejecuta `sudo` ni guarda contraseñas** (Q-3).
+6. **Toda acción deja recibo**, también las `auto`, y se puede deshacer, o dice antes que no se puede.
+7. **`gvsh` no ejecuta `sudo` ni guarda contraseñas.** Solo la persona marca una entrada del cuaderno como lanzada.
 8. **Nada se instala en `rootfs`.**
 9. **Toda descarga lleva versión fijada, origen y sha256.** Si no coincide, no se instala.
-10. **Una lectura que falla no es un «bien»:** el informe dice qué no se pudo mirar.
+10. **Una lectura que falla no es un «bien»:** el informe dice qué no se pudo mirar. Una capacidad que la máquina no tiene
+    sale como «no aplica».
 11. **No se toca una máquina ocupada:** con un turno de `gvrun` cogido, no se cambian ajustes ni se hace trabajo pesado.
-12. **Un ajuste no se queda sin ensayo**, y nunca sale del rango que da el sistema.
-13. **Ningún otro repo se modifica desde `gvsh`.**
+12. **Un proceso que trabaja no se cierra nunca.**
+13. **Un ajuste no se queda sin ensayo** con la carga de un repo, o con un juego si es del perfil de juego. Si esa carga
+    mejora pero otra empeora, no se queda para todas: va a un perfil. Nunca sale del rango que da el sistema.
+14. **Ningún otro repo se modifica desde `gvsh`:** se le pide por `gvsd`.
+15. **Fuera de Plataforma no se nombra SteamOS:** los demás contextos pasan sus tests con los dos adaptadores.
+16. **El orden de los hallazgos sigue la prioridad del [§1](#1-propósito):** uno que bloquea a un repo sale antes que
+    cualquier mejora general de su misma gravedad.
 
 **Escenarios que lo ponen a prueba:**
 
@@ -161,29 +221,53 @@ consuma.
 - *Una carpeta `target` de 40 GB mientras cargo compila.* Está en uso: no se toca, y el informe dice cuánto se
   recuperaría después.
 - *La microSD no está puesta.* Sus zonas salen como «no se pudo mirar», no como vacías.
+- *Ollama lleva una hora cargado sin que nadie le pregunte y falta memoria.* Está parado: se pide que lo suelte. Si un
+  generador lo está usando, se avisa a ese repo.
+- *Un juego ocupa 40 GB y no se abre desde hace un año.* Se puede volver a bajar, pero cuesta tiempo y red: es `ask`, y
+  antes se mira si sus partidas tienen copia.
 - *Dos repos piden versiones distintas de Node.* Son dos necesidades; se instalan las dos en `home`, sin elegir una global.
 
-## 8. Escalera de hitos
+## 9. Versiones
 
-| Hito | Qué | Lo decide |
+El reparto en tareas está en el [roadmap](roadmap.md); aquí, el orden y qué cierra cada una.
+
+| Versión | Qué | Se cierra cuando |
 |---|---|---|
-| H1 | Esqueleto y `gvsh check`: disco, `/tmp`, memoria, intercambio, temperatura, batería, servicios fallidos, versión de SteamOS | Tests con `/proc` y `/sys` simulados; prueba en la Deck; invariantes 1 y 10 |
-| H2 | `gvsh space`: zonas, dueños y clases | Casi todo `/home` tiene dueño; lo desconocido se ve |
-| H3 | `plan`, `apply`, `undo` y recibos, con limpieza de lo `regenerable` | Invariantes 2 a 6, con intentos de saltárselas |
-| H4 | `gvsh ready`: comprobación antes de una tarea pesada | Un repo la usa antes de lanzar |
-| H5 | `gvsh needs` e instalación en `home`, `flatpak` y `box` | Un repo se prepara desde cero; invariantes 8 y 9 |
-| H6 | Reponer tras una actualización de SteamOS | Prueba con una actualización real |
-| H7 | Vigilancia: temporizador, historial y avisos | Avisa antes de que se llene el disco en una simulación |
-| H8 | Perfiles y ensayos: potencia, GPU, intercambio | Cada ajuste que se queda tiene su medida |
-| H9 | Datos para el panel de GVTerm y guías de hardware | Petición aceptada por `gvsd` |
+| `0.0` Diseño | DDD, roadmap y forma de trabajo | La persona da por bueno el DDD |
+| `0.1` Ver | `check`, `space`, `needs` y `ready`: cómo está la máquina y qué frena a cada repo, con los adaptadores `steamos` y `linux` | Cada repo tiene su carga medida y su freno señalado; nada cambia al mirar |
+| `0.2` Liberar | `plan`, `apply`, `undo`, permisos y cuaderno de root; recuperar disco, `/tmp` y memoria de procesos parados | Los intentos de saltarse las invariantes 2 a 7 fallan; GVTerm puede retirar su limpieza |
+| `0.3` Optimizar | Ensayos y perfiles por tipo de carga: IA, compilación, render | Cada ajuste que se queda mejora la carga de un repo, con su medida |
+| `0.4` Preparar | Instalar lo que piden los repos y reponerlo tras actualizar SteamOS | Un repo se prepara desde cero; probado con una actualización real |
+| `0.5` Vigilar | Temporizador, historial y avisos | Avisa antes de que un repo se quede sin sitio o memoria |
+| `0.6` Juegos | `games`: discos, shaders, Proton, perfiles y partidas | Un juego cambia de disco sin perder nada |
+| `0.7` Equipo | `gear`: estado del hardware y guías de mejora | Cada guía casa con algo que la persona usa o tiene |
+| `0.8` Frente | Aplicación en Freya y AppImage; datos para galivelop-ade y GVTerm | Todo lo de la terminal se puede hacer desde la ventana |
+| `1.0` MVP | Deck y Linux, con los esquemas en `/1` y alta en el marketplace | Un mes de uso en la Deck sin perder un dato, y probado en otro Linux |
+| `2.0` Cualquier máquina | Más adaptadores | Después del MVP |
 
-El orden es a propósito: primero ver, luego limpiar con seguridad, después instalar, y ajustar al final, cuando ya hay
-historial con el que comparar.
+El orden sigue la prioridad de D-12: primero saber qué frena a cada repo, luego liberar lo que ocupa sitio y memoria,
+después optimizar sus cargas e instalar lo que les falta. Juegos y equipo van detrás. El JSON existe desde `0.1`, así que
+los repos, galivelop-ade y GVTerm no esperan al frente propio.
 
-**Fuera de la v1:** overclock, undervolt y BIOS; cerrar procesos; copias de seguridad (`gvsh` avisa de lo que no tiene
-copia, pero no las hace); Windows y macOS; administrar otras máquinas a distancia; medir la calidad de modelos, que es
-del evaluador.
+**Fuera hasta después del MVP:** Windows y macOS, y administrar otras máquinas a distancia. **Fuera siempre:** medir la
+calidad de modelos, que es del evaluador, y cambiar la BIOS, el voltaje o las frecuencias fuera de rango sin la persona:
+de eso solo hay guías.
 
-## 9. Preguntas abiertas
+## Decisiones
 
-Con su recomendación en [`docs/questions.md`](questions.md), Q-1 a Q-10.
+Respuestas de la persona del 2026-12-28 ([`docs/questions.md`](questions.md)).
+
+- **D-1 (Q-1):** el MVP es la Steam Deck y Linux; en el futuro, cualquier máquina.
+- **D-2 (Q-2):** lo que beneficia a la máquina con certeza absoluta se hace solo; lo demás depende del permiso de la persona.
+- **D-3 (Q-3):** lo que pide `sudo` se pide o se apunta en un Markdown, que la persona lanza y marca.
+- **D-4 (Q-4):** la limpieza general será de `gvsh`; la de GVTerm sigue hasta que funcione.
+- **D-5 (Q-5):** las necesidades de los repos se declaran aquí; con ellos se habla por `gvsd`.
+- **D-6 (Q-6):** se instala en `home`, luego Flatpak y luego contenedor; nunca con `pacman` en la raíz.
+- **D-7 (Q-7):** se cierran procesos solo si están parados; a los que trabajan se les pide por `gvsd` que paren.
+- **D-8 (Q-8):** el hardware llega hasta donde se pueda, para lo que la persona usa o tiene.
+- **D-9 (Q-9):** terminal y JSON, pensados también para galivelop-ade, y un frente propio que acaba en AppImage con Freya.
+- **D-10 (Q-10):** los juegos entran enteros: también partidas y Proton.
+- **D-11 (persona, 2026-12-28):** el trabajo se reparte en versiones, con el flujo rama de trabajo → PR → rama de versión
+  → PR → `main`.
+- **D-12 (persona, 2026-12-28):** lo prioritario es optimizar la máquina para que sea lo más útil posible a los repos
+  Galivelop. Ordena los hallazgos, las versiones y qué se programa antes.

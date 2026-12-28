@@ -27,4 +27,31 @@ mantiene al día (skill `domain-modeling`). El flujo nunca sobrescribe este arch
 
 ## Términos del proyecto
 
-Los propone el [DDD §2](docs/ddd.md#2-lenguaje-del-dominio) y pasan aquí cuando la persona los confirme (SH-1).
+Salen del [DDD §2](docs/ddd.md#2-lenguaje-del-dominio); si uno cambia, cambia en los dos sitios.
+
+- **Sonda** (`Probe`): Lee una cosa de la máquina, sin cambiar nada.
+- **Lectura** (`Reading`): Lo que devuelve una sonda: valor, unidad, hora y origen; o que no se pudo leer, y por qué.
+- **Regla** (`Rule`): Compara lecturas con un umbral y decide si hay hallazgo.
+- **Hallazgo** (`Finding`): Algo que conviene saber o arreglar: gravedad (`info`, `warning`, `critical`), lecturas que lo prueban, repos a los que afecta y remedios.
+- **Informe** (`Report`): Los hallazgos y lecturas de un momento.
+- **Remedio** (`Remedy`): Una forma conocida de arreglar o mejorar algo: qué hace, permiso, capa, cómo se comprueba y cómo se deshace.
+- **Permiso** (`Permission`): Quién decide que un remedio se aplique: `auto` (beneficio seguro, va solo), `ask` (pide permiso), `root` (va al cuaderno de root) o `guided` (lo hace la persona a mano, con una guía).
+- **Beneficio seguro** (`CertainBenefit`): Lo que cumple los cinco puntos del [§7](docs/ddd.md#7-permisos). Si uno falla o no se puede comprobar, no es seguro.
+- **Cuaderno de root** (`RootLog`): El archivo Markdown con las órdenes que piden `sudo`: la persona las lanza y las marca como lanzadas.
+- **Capa** (`Layer`): Dónde vive un cambio, y por tanto si sobrevive a una actualización ([§5](docs/ddd.md#5-capas-de-la-máquina)).
+- **Plan** (`Plan`): Las acciones concretas que se harían ahora, con lo que ganan. No cambia nada.
+- **Acción** (`Action`): Un remedio aplicado a un objetivo concreto.
+- **Recibo** (`Receipt`): Lo que hizo una acción: estado anterior, resultado, comprobación y cómo deshacerla.
+- **Zona** (`Area`): Una parte del disco con un dueño y una clase.
+- **Clase** (`AreaClass`): `regenerable` (se rehace sola), `downloadable` (se puede volver a bajar), `output` (trabajo de un repo) o `personal`.
+- **Dueño** (`Owner`): Quién decide sobre una zona: un repo, una app, el sistema o la persona.
+- **Herramienta** (`Tool`): Algo instalable: versión fijada, origen, sha256, capa y cómo se comprueba.
+- **Necesidad** (`Need`): Lo que un repo pide a la máquina: una herramienta, sitio libre, un servicio.
+- **Ajuste** (`Setting`): Un valor del sistema que se puede cambiar: potencia, GPU, intercambio, servicio.
+- **Perfil** (`Profile`): Un conjunto de ajustes con nombre para un uso: `balanced`, `ai-run`, `build`, `gaming`.
+- **Capacidad** (`Capability`): Algo que una máquina ofrece o no: batería, `steamosctl`, Steam, microSD. Sondas y remedios dicen cuáles necesitan.
+- **Proceso parado** (`IdleProcess`): Un proceso abierto que no está trabajando, según el [§7](docs/ddd.md#7-permisos).
+- **Carga** (`Workload`): Una tarea pesada típica de un repo (una imagen, una compilación, un render), con su medida de partida: tiempo, memoria, disco y temperatura.
+- **Freno** (`Bottleneck`): Lo que limita una carga: memoria, disco, `/tmp`, GPU, CPU, temperatura o una herramienta que falta.
+- **Equipo** (`Equipment`): El hardware que la persona usa o tiene: lo que se detecta y lo que ella declara.
+- **Ensayo** (`Trial`): Un ajuste aplicado por un tiempo, con medidas de antes y después; acaba en «se queda» o «se deshace».
