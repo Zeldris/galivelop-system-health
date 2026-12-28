@@ -1,6 +1,6 @@
 # Retro del cierre de la `0.0` «Diseño»
 
-**Estado:** pendiente de que la persona decida P1 a P4
+**Estado:** aprobada y aplicada por decisión de la persona (2026-12-29): P1, P2, P3 y P4 (Petición `P-e2yk10`)
 
 Cubre las dos sesiones del 2026-12-28 (montaje del workflow, DDD y roadmap; alta en `gvsd`), con sus seis subagentes.
 
@@ -49,11 +49,12 @@ Medido el 2026-12-29 con `measure.py` y `metrics.py quality --period month`.
 ### P4. `agent-signatures.py` bloquea órdenes correctas
 
 - **Qué pasó:** dos bloqueos, uno por sesión, con «cannot read the file `$S/…` given to gh». El gancho corre antes que la
-  orden: no expande `$S` y el archivo que la propia orden escribe todavía no existe. Además, en una orden que también usa
-  `gh`, toma el `-F` de `git commit -F` por una opción de `gh`.
+  orden: no expande `$S` y el archivo que la propia orden escribe todavía no existe. Además, si la misma orden publica con
+  `gh`, toma el `-F` de `git commit -F` por una opción de `gh`, y no separa un `;` pegado a la ruta. Reproducido también en
+  la versión en curso del workflow.
 - **Cambio que se pide:** mirar solo las opciones de la llamada a `gh`, y decir en el mensaje que el archivo se escribe en
   una llamada anterior y se pasa con su ruta literal.
-- **Cómo:** una Petición por `gvsd` al repo del workflow, que es quien mantiene el gancho.
+- **Cómo:** Petición `P-e2yk10` por `gvsd` al repo del workflow, que es quien mantiene el gancho.
 
 ## Mirado y sin propuesta
 
