@@ -8,15 +8,15 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-1-ddd` |
-| **Fase / tarea** | SH-1: DDD en borrador 2, con las respuestas a Q-1 a Q-10 integradas (D-1 a D-11). Falta el roadmap por versiones (SH-2) y escribir la regla de ramas (D-11) en `AGENTS.md` |
-| **Último punto estable** | el commit del borrador 2 del DDD y de `docs/sudo.md` |
-| **Siguiente paso** | con lo que usen los demás repos para nombrar ramas de versión, repartir el DDD §9 en tareas `SH-<n>` en `docs/roadmap.md`, escribir el flujo rama de trabajo → PR → rama de versión → PR → `main` en `AGENTS.md` y pasar los términos a `GLOSSARY.md`; después, la persona revisa el DDD |
+| **Rama** | `claude/sh-1-ddd`, hacia `version/0.0.0` por PR |
+| **Fase / tarea** | `0.0`: SH-1 (DDD en borrador 2) y SH-2 (roadmap de `0.0` a `2.0` y regla de ramas), a la espera de la persona |
+| **Último punto estable** | el commit del roadmap por versiones |
+| **Siguiente paso** | la persona revisa `docs/ddd.md` y `docs/roadmap.md` en el PR a `version/0.0.0`. Con su visto bueno: términos del DDD §2 a `GLOSSARY.md`, cerrar SH-1 y SH-2, fusionar, y SH-3. `main` se crea en el primer commit (`e5df950`), del que sale `version/0.0.0`, solo si ella lo confirma |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde |
 
 ## Para la próxima publicación
 
-El workflow y el DDD final, cuando la persona cierre SH-1. `main` se crea entonces.
+`version/0.0.0`: el workflow, el DDD, el roadmap y el cuaderno de root.
 
 ## Hecho (5 últimas)
 

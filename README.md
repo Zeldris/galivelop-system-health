@@ -3,8 +3,8 @@
 `gvsh` cuidará la máquina donde se trabaja: hoy, una Steam Deck con SteamOS. La diagnostica, la limpia, la ajusta y le
 instala lo que necesita, en general y para los repos Galivelop.
 
-> **Estado:** diseño. Todavía no hay código: el [DDD](docs/ddd.md) está en borrador 1, con
-> [preguntas abiertas](docs/questions.md).
+> **Estado:** diseño. Todavía no hay código: el [DDD](docs/ddd.md) está en borrador 2, a la
+> espera del visto bueno.
 
 - [DDD](docs/ddd.md): qué abarca, qué no y con qué reglas.
 - [Roadmap](docs/roadmap.md) · [Bitácora](docs/handoff.md) · [Glosario](GLOSSARY.md)
