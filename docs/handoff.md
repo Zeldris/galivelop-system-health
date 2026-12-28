@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-3-cierre-0.0.0`, hacia `version/0.0.0` por PR: solo el cierre de la versión |
-| **Fase / tarea** | `0.0`: SH-1, SH-2 y SH-3 hechas y en `version/0.0.0` (PR #1 y #2, `841ad80`). Los 14 avisos de `gvsd` solo esperan acuse. Falta cerrar la versión |
+| **Fase / tarea** | `0.0`: SH-1, SH-2 y SH-3 hechas y en `version/0.0.0` (PR #1 y #2, `841ad80`). Los 14 avisos de `gvsd` solo esperan acuse. Cierre: fase 1 hecha y fase 2 presentada, a falta de su decisión |
 | **Último punto estable** | el último commit de `claude/sh-3-cierre-0.0.0`, que sale de `841ad80` |
-| **Siguiente paso** | cerrar la `0.0`: fase 2 (`gw-opt-tokens` y `retro`, presentada a la persona), fase 3 (marca de revisión) y PR de `version/0.0.0` a `main`, con su confirmación; luego, abrir `version/0.1.0` con SH-4 |
+| **Siguiente paso** | la persona decide P1 a P4 de [la retro](records/retro-2026-12-29-cierre-0-0.md); se aplica lo aprobado y se escribe en su **Estado**; fase 3 (`reviewed.sh`), PR de esta rama a `version/0.0.0` y PR de `version/0.0.0` a `main`, con su confirmación; luego, abrir `version/0.1.0` con SH-4 |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde |
 
 ## Para la próxima publicación
