@@ -5,6 +5,8 @@ De la `0.0` a la `1.0`, que es el MVP: Steam Deck y Linux. Qué trae cada versi�
 PR y, desde la `0.1.0`, lleva etiqueta `vX.Y.Z` y su entrada en el `CHANGELOG.md`. Mientras sea `0.x`, una versión menor
 puede romper los formatos.
 
+**Manda la utilidad para los repos Galivelop (D-12):** dentro de una versión va antes lo que desbloquea o mejora a un repo.
+
 Un id `SH-<n>` nunca se reutiliza. Estados: `pendiente`, `en curso` y `hecho (fecha)`; una tarea se cierra con
 `python3 .claude/gw/scripts/roadmap.py done <id>`. Las versiones lejanas están menos detalladas: se afinan al abrirlas.
 
@@ -14,8 +16,8 @@ Sin código y sin publicar.
 
 | Id | Tarea | Estado |
 |---|---|---|
-| SH-1 | DDD: borradores, respuestas de la persona y versión final; términos al glosario | en curso |
-| SH-2 | Este roadmap y la regla de ramas (D-11) | en curso |
+| SH-1 | DDD: borradores, respuestas de la persona y versión final; términos al glosario | hecho (2026-12-28) |
+| SH-2 | Este roadmap y la regla de ramas (D-11) | hecho (2026-12-28) |
 | SH-3 | Alta del repo en `gvsd` y aviso a los repos del [mapa](ddd.md#4-mapa-con-los-demás-repos) | pendiente |
 
 ## `0.1` «Ver»
@@ -28,9 +30,13 @@ Sin código y sin publicar.
 | SH-7 | Reglas, hallazgos y `gvsh check`, con `gvsh.report/0` | pendiente |
 | SH-8 | Zonas, dueños, clases y `gvsh space`, incluidos contenedores, Flatpak y microSD | pendiente |
 | SH-9 | Consumir `gvrun status`, `gmod detect` y `gmod inventory`; si no están, el informe lo dice | pendiente |
+| SH-20 | Catálogo de necesidades (`gvsh.need/0`) con lo que hoy usa cada repo, y `gvsh needs` | pendiente |
+| SH-42 | Cargas: la tarea pesada típica de cada repo, su medida de partida y su freno, con turno de `gvrun` | pendiente |
+| SH-43 | Orden de los hallazgos por lo que ayudan a los repos (D-12) | pendiente |
+| SH-18 | `gvsh ready`: si se puede lanzar ahora algo pesado | pendiente |
 | SH-10 | Instalador en `~/.local/bin` y prueba en la Deck | pendiente |
 
-## `0.2` «Limpiar»
+## `0.2` «Liberar»
 
 | Id | Tarea | Estado |
 |---|---|---|
@@ -38,33 +44,32 @@ Sin código y sin publicar.
 | SH-12 | Permisos `auto`, `ask`, `root` y `guided`, con los cinco puntos del beneficio seguro | pendiente |
 | SH-13 | Cuaderno de root generado por `gvsh` y `gvsh root`, que sustituye a [`docs/sudo.md`](sudo.md) | pendiente |
 | SH-14 | Limpieza de lo regenerable: compilaciones, cachés, `/tmp`, imágenes de contenedor sin uso | pendiente |
+| SH-19 | Procesos parados: detectarlos, cerrarlos y pedir por `gvsd` que paren los que trabajan | pendiente |
 | SH-15 | Petición a GVTerm por `gvsd` para que retire su limpieza | pendiente |
 
-## `0.3` «Vigilar»
+## `0.3` «Optimizar»
 
 | Id | Tarea | Estado |
 |---|---|---|
-| SH-16 | Temporizador de usuario, historial y tendencia del disco | pendiente |
-| SH-17 | Avisos en la pantalla y por `gvsd` | pendiente |
-| SH-18 | `gvsh ready`: si se puede lanzar ahora algo pesado | pendiente |
-| SH-19 | Procesos parados: detectarlos, cerrarlos y pedir por `gvsd` que paren los que trabajan | pendiente |
+| SH-24 | Ensayos: medir una carga antes y después, quedarse el ajuste o deshacerlo | pendiente |
+| SH-25 | Perfiles `balanced`, `ai-run` y `build`, según la carga | pendiente |
+| SH-44 | Memoria para modelos: intercambio, memoria compartida de la GPU y carga de dos modelos sin cuelgues | pendiente |
+| SH-26 | Ajustes que piden root (intercambio, memoria), por el cuaderno | pendiente |
 
 ## `0.4` «Preparar»
 
 | Id | Tarea | Estado |
 |---|---|---|
-| SH-20 | Catálogos de herramientas y necesidades (`gvsh.need/0`), con lo que hoy usa cada repo | pendiente |
-| SH-21 | `gvsh needs` e instalación en `home`, Flatpak y contenedor, con versión y sha256 | pendiente |
+| SH-21 | Catálogo de herramientas e instalación en `home`, Flatpak y contenedor, con versión y sha256 | pendiente |
 | SH-22 | Contenedores de compilación compartidos, en vez de uno casi igual por repo | pendiente |
 | SH-23 | Reponer lo que falte tras una actualización de SteamOS | pendiente |
 
-## `0.5` «Ajustar»
+## `0.5` «Vigilar»
 
 | Id | Tarea | Estado |
 |---|---|---|
-| SH-24 | Ensayos: medir antes y después, quedarse el ajuste o deshacerlo | pendiente |
-| SH-25 | Perfiles `balanced`, `ai-run`, `build` y `gaming` | pendiente |
-| SH-26 | Ajustes que piden root (intercambio, memoria), por el cuaderno | pendiente |
+| SH-16 | Temporizador de usuario, historial y tendencia del disco | pendiente |
+| SH-17 | Avisos en la pantalla y por `gvsd` | pendiente |
 
 ## `0.6` «Juegos»
 
@@ -73,7 +78,7 @@ Sin código y sin publicar.
 | SH-27 | Biblioteca, tamaño, disco y último uso; mover juegos a la microSD | pendiente |
 | SH-28 | Cachés de shaders y versiones de Proton: cuáles sobran y cuáles instalar | pendiente |
 | SH-29 | Partidas: cuáles no tienen copia y copiarlas | pendiente |
-| SH-30 | Perfil por juego | pendiente |
+| SH-30 | Perfil `gaming` y perfil por juego | pendiente |
 
 ## `0.7` «Equipo»
 

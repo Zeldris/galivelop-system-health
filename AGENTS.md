@@ -144,6 +144,7 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
 - Instalar: —.
 - **Qué es:** `gvsh`, el cuidado de la máquina (Steam Deck con SteamOS). El diseño está en [`docs/ddd.md`](docs/ddd.md)
   y manda sobre lo que se programe; el orden, en [`docs/roadmap.md`](docs/roadmap.md). Tareas `SH-<n>`.
+- **Prioridad (D-12):** optimizar la máquina para que sea lo más útil posible a los repos Galivelop; lo demás va detrás.
 - **La máquina de desarrollo es la de producción.** Una sesión no cambia el sistema (ajustes, servicios, paquetes,
   borrados fuera del repo) sin que la persona confirme esa acción concreta. Leer el estado sí se puede.
 - **Ramas (D-11):** rama de trabajo `claude/sh-<n>-<tema>` → PR → `version/x.y.z` → PR → `main`; nunca de trabajo a `main`.
