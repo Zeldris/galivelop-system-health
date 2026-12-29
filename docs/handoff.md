@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-6-sondas`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-6 terminada y revisada; falta fusionar su PR a `version/0.1.0`. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
-| **Último punto estable** | el commit de los arreglos de la revisión de SH-6, con el check en verde |
-| **Siguiente paso** | fusionar el PR de SH-6 en `version/0.1.0` con el CI en verde. Después, SH-7 (reglas, hallazgos y `gvsh check`) en `claude/sh-7-<tema>`, que sale de `version/0.1.0`; antes, leer lo que [pendientes](records/pending.md) deja para SH-7 |
+| **Rama** | `claude/sh-7-reglas`, que sale de `version/0.1.0` y vuelve a ella por PR |
+| **Fase / tarea** | `0.1` «Ver»: SH-6 fusionada (PR #7); SH-7 sin empezar. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Último punto estable** | la fusión del PR #7 en `version/0.1.0`, con el CI en verde |
+| **Siguiente paso** | empezar SH-7: reglas, hallazgos y `gvsh check`, con `gvsh.report/0`. Antes, leer lo que [pendientes](records/pending.md) deja para SH-7, y los leves de SH-4 en los archivos que toque |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
