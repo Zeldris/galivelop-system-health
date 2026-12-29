@@ -263,7 +263,7 @@ class Linux:
         return found
 
     def graphics_use(self) -> Listing[GraphicsUse]:
-        """The GPUs that say how busy they are, by number; amdgpu does, and fails with EBUSY while suspended."""
+        """The GPUs that say how busy they are, by number; a read may fail, such as while the GPU is suspended."""
         problems: list[ReadError] = []
         items = []
         for name in self._class_entries(DRM, problems):
