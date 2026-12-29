@@ -54,6 +54,7 @@
 - (2026-12-29) `galivelop-image-generator` tiene en su copia local un instalador en Rust que no está en su `main`: al fusionarse, añadirle `rustup` y `cc` en `catalogs/needs.json`.
 - (2026-12-29) SH-20: un `blender` de otra versión en el PATH taparía el de su carpeta en `gvsh needs`, que diría «otra versión»: `program` devuelve el primero que encuentra. Se deja así hasta que pase.
 - (2026-12-29) SH-20, leve: `gvsh needs` no cuenta lo que hay tras un enlace simbólico dentro de la carpeta de un sitio (`Folder` los deja fuera): un modelo enlazado y sin espacio libre sale `missing`/`room` aunque ya esté. Arreglo: que `Folder` declare los enlaces y se cuente su destino o se responda `unknown`.
+- (2026-12-29) Instalador del frente de `gvsh` (con SH-36): al instalar o actualizar un AppImage en `~/Desktop/galivelop-apps/`, escribir sus miniaturas freedesktop con el monograma en `~/.cache/thumbnails/{normal,large,x-large,xx-large}/<md5 de la URI file://>.png`, con `Thumb::URI`, `Thumb::MTime` y `Thumb::Size`, y quitarlas al desinstalar. Lo pide el Aviso `A-tcg67n`, que trae la referencia (`gvsd show A-tcg67n`).
 
 ## Decidido
 
