@@ -27,7 +27,7 @@
     "podman": {},
     "python3": {"version": ["--version"]},
     "rsvg-convert": {},
-    "rustup": {"places": ["~/.cargo/bin"], "version": ["toolchain", "list"]},
+    "rustup": {"places": ["~/.cargo/bin"], "version": ["toolchain", "list"], "lists": true},
     "shellcheck": {},
     "unzip": {},
     "uv": {},

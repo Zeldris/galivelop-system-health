@@ -40,9 +40,12 @@ class _Page:
             if result.found.version:
                 return texts("needs.met.version", version=plain(result.found.version))
             return texts("needs.met.path", path=self._path(result.found.path))
+        if why is Why.VERSION and result.found.version is None:
+            return texts("needs.why.version.unlisted", path=self._path(result.found.path))
         values = {
             Why.VERSION: lambda: {"version": plain(result.found.version)},
-            Why.ROOM: lambda: {"there": size(result.there, texts)},
+            # What is short, and not what there is: rounded, that and the asked can look the same.
+            Why.ROOM: lambda: {"short": size(need.bytes - result.there, texts)},
             Why.SILENT: lambda: {"port": self._ports[need.name]},
             Why.BOXED: lambda: {"box": plain(need.box)},
             Why.NO_VERSION: lambda: {"path": self._path(result.found.path)},

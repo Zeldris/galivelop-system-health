@@ -11,10 +11,12 @@ CONSTRAINT = re.compile(r"(>=|==)(\d+(?:\.\d+)*)")
 
 
 class Tool(NamedTuple):
-    """`places` are where it can be besides PATH; `version` are the arguments that make it say its version."""
+    """`places` are where it can be besides PATH; `version` are the arguments that make it say its version, or with
+    `lists` those of all that it has installed."""
 
     places: tuple[str, ...] = ()
     version: tuple[str, ...] = ()
+    lists: bool = False
 
 
 class Repo(NamedTuple):
@@ -55,7 +57,7 @@ def load_catalog() -> Catalog:
     data = json.loads(path.read_text(encoding="utf-8"))
     return Catalog(
         {
-            name: Tool(tuple(entry.get("places", ())), tuple(entry.get("version", ())))
+            name: Tool(tuple(entry.get("places", ())), tuple(entry.get("version", ())), entry.get("lists", False))
             for name, entry in data["tools"].items()
         },
         {name: entry["port"] for name, entry in data["services"].items()},

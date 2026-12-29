@@ -19,6 +19,7 @@ GIT = Result(need("git"), MET, found=Found("/usr/bin/git"))
 NODE = Result(need("node", version=">=22.18"), MISSING, Why.VERSION, Found("/usr/bin/node", "20.1.0"))
 ABSENT = Result(need("shellcheck", Use.CHECK), MISSING, Why.ABSENT)
 ROOM = Result(need("~/models", kind=Kind.SPACE, bytes=2_000_000), MISSING, Why.ROOM, there=1_500_000)
+UNLISTED = Result(need("rustup", version="==1.2"), MISSING, Why.VERSION, Found("/home/user/c/rustup"))
 SILENT = Result(need("ollama", Use.EXTRA, Kind.SERVICE), MISSING, Why.SILENT)
 BOXED = Result(need("cc", Use.BUILD, box="example-dev"), UNKNOWN, Why.BOXED)
 UNREAD = Result(need("cmake"), UNKNOWN, Why.UNREAD, problem=ReadError("/home/user/sdk", Reason.DENIED))
@@ -53,7 +54,7 @@ class AllReposTest(unittest.TestCase):
             [
                 "two: missing 2\n"
                 "  node >=22.18 (to run): another version: there is 20.1.0\n"
-                "  2.0 MB free in ~/models (to run): not enough room: there is 1.5 MB",
+                "  2.0 MB of room in ~/models (to run): not enough room: 500.0 kB short",
                 "one: missing 1\n"
                 "  shellcheck (to check): not installed\n"
                 "  cmake (to run): could not be looked at: ~/sdk (permission denied)",
@@ -64,14 +65,14 @@ class AllReposTest(unittest.TestCase):
         self.assertEqual(
             blocks[3:],
             [
-                "Nothing missing of what they are known to ask: fine\nNo known needs: bare",
-                "Optional, and not there:\n  one: ollama service\n  two: gh",
+                "Nothing required is missing of what they are known to ask: fine\nNo known needs: bare",
+                "Optional, and not met:\n  one: ollama service\n  two: gh",
             ],
         )
 
     def test_an_extra_is_not_what_is_missing(self):
         shown = page("en", ("a", (GIT, EXTRA_ABSENT)))
-        self.assertIn("Nothing missing of what they are known to ask: a", shown)
+        self.assertIn("Nothing required is missing of what they are known to ask: a", shown)
         self.assertNotIn("missing 1", shown)
 
     def test_what_could_not_be_read_of_an_extra_is_said(self):
@@ -80,7 +81,24 @@ class AllReposTest(unittest.TestCase):
             "Optional, could not be checked:\n  a: fc-match (could not be looked at: PATH (does not exist))", shown
         )
         # Not being there is not the only way of not being met.
-        self.assertIn("a: nvidia-smi >=2.0 (another version: there is 1.0)", shown)
+        self.assertIn("Optional, and not met:\n  a: nvidia-smi >=2.0 (another version: there is 1.0)", shown)
+
+    def test_room_says_what_is_short_not_two_roundings(self):
+        near = Result(need("~/m", kind=Kind.SPACE, bytes=7_048_000_000), MISSING, Why.ROOM, there=6_960_000_000)
+        self.assertIn(
+            "7,0 GB de sitio en ~/m (para funcionar): no hay sitio: faltan 88,0 MB", page("es", ("a", (near,)))
+        )
+
+    def test_a_list_without_the_version(self):
+        for language, text in (
+            ("en", "rustup ==1.2 (to run): another version: ~/c/rustup does not have that one"),
+            ("es", "rustup ==1.2 (para funcionar): otra versión: ~/c/rustup no tiene esa"),
+        ):
+            with self.subTest(language):
+                self.assertIn(text, page(language, ("a", (UNLISTED,))))
+
+    def test_what_is_fine_is_so_only_in_what_is_required(self):
+        self.assertIn("No falta nada obligatorio de lo que se sabe que piden: a", page("es", ("a", (GIT, EXTRA_OLD))))
 
     def test_in_spanish(self):
         shown = page("es", ("a", (ABSENT, SILENT)), ("b", (NO_VERSION,)))
@@ -89,7 +107,7 @@ class AllReposTest(unittest.TestCase):
             "shellcheck (para comprobar): no está instalado",
             "b: sin poder comprobar",
             "blender ==1.2 (para funcionar): está en ~/b/blender, pero no se pudo leer su versión",
-            "Opcional, y no está:\n  a: servicio ollama",
+            "Opcional, y no se cumple:\n  a: servicio ollama",
         ):
             self.assertIn(text, shown)
 

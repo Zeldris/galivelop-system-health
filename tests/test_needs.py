@@ -23,7 +23,7 @@ FREE = 1000 * 4096
 MODELS = "~/.local/share/models"
 TOOLS = {
     "python3": Tool(version=("--version",)),
-    "rustup": Tool(places=("~/.cargo/bin",), version=("toolchain", "list")),
+    "rustup": Tool(places=("~/.cargo/bin",), version=("toolchain", "list"), lists=True),
     "blender": Tool(places=("~/.local/share/blender",), version=("--version",)),
     "git": Tool(),
     "cc": Tool(),
@@ -160,10 +160,86 @@ class ToolTest(Case):
                 )
                 self.assertAnswer(result, status, why, path, shown)
 
+    def test_a_list_without_the_version_says_that_it_is_missing(self):
+        path = "/home/user/.cargo/bin/rustup"
+        files = {"home/user/.cargo/bin/rustup": PROGRAM}
+        for listed in (
+            "stable-x86_64-unknown-linux-gnu (default)\n",
+            "no installed toolchains\n",
+            "nightly-2026-01-01-x86_64\n",
+        ):
+            with self.subTest(listed=listed):
+                result = self.result(
+                    tool("rustup", version="==1.100.1"), files=files, host=self.host(versions={path: listed})
+                )
+                self.assertAnswer(result, Status.MISSING, Why.VERSION, path)
+
+    def test_a_list_that_cannot_be_read_is_not_missing(self):
+        path = "/home/user/.cargo/bin/rustup"
+        host = self.host(versions={path: failure(errno.EIO)})
+        result = self.result(tool("rustup", version="==1.100.1"), files={path[1:]: PROGRAM}, host=host)
+        self.assertUnread(result, f"{path} toolchain list", Reason.FAILED)
+
     def test_one_in_path_that_cannot_be_looked_at(self):
         # A link to itself cannot be followed.
         result = self.result(tool("git"), links=[("usr/bin/git", "git")])
         self.assertUnread(result, "/usr/bin/git", Reason.FAILED)
+
+
+class SeveralInstalledTest(Case):
+    """One in PATH and another in a place of the catalogue."""
+
+    PATH = "/usr/bin/blender"
+    PLACE = "/home/user/.local/share/blender/blender"
+
+    def blender(self, in_path, in_place, *constraints, environ=ENVIRON):
+        files = {self.PATH[1:]: PROGRAM}
+        versions = {self.PATH: in_path}
+        if in_place is not None:
+            files[self.PLACE[1:]] = PROGRAM
+            versions[self.PLACE] = in_place
+        needs = [tool("blender", version=constraint) for constraint in constraints or ("==5.2.6",)]
+        return self.results(needs, files=files, host=self.host(versions=versions), environ=environ)
+
+    def test_the_one_that_has_the_version_wins(self):
+        result, = self.blender("Blender 4.1.0\n", "Blender 5.2.6\n")
+        self.assertAnswer(result, Status.MET, path=self.PLACE, version="5.2.6")
+
+    def test_each_program_has_its_own_version(self):
+        new, old = self.blender("Blender 4.1.0\n", "Blender 5.2.6\n", "==5.2.6", "==4.1.0")
+        self.assertAnswer(new, Status.MET, path=self.PLACE, version="5.2.6")
+        self.assertAnswer(old, Status.MET, path=self.PATH, version="4.1.0")
+
+    def test_none_has_it(self):
+        for in_path, in_place, path, version in (
+            ("Blender 4.1.0", "Blender 4.2.0", self.PATH, "4.1.0"),
+            ("Blender 4.1.0", None, self.PATH, "4.1.0"),
+        ):
+            with self.subTest(in_place=in_place):
+                result, = self.blender(in_path, in_place)
+                self.assertAnswer(result, Status.MISSING, Why.VERSION, path, version)
+
+    def test_one_that_cannot_be_read_does_not_hide_the_one_that_has_it(self):
+        result, = self.blender(failure(errno.EIO), "Blender 5.2.6")
+        self.assertAnswer(result, Status.MET, path=self.PLACE, version="5.2.6")
+
+    def test_with_one_unread_it_is_not_said_to_be_missing(self):
+        for in_path, in_place, source in (
+            (failure(errno.EIO), "Blender 4.1.0", self.PATH),
+            ("Blender 4.1.0", failure(errno.EIO), self.PLACE),
+        ):
+            with self.subTest(source=source):
+                result, = self.blender(in_path, in_place)
+                self.assertUnread(result, f"{source} --version", Reason.FAILED)
+
+    def test_with_one_that_says_no_version_it_is_not_said_to_be_missing(self):
+        result, = self.blender("Blender 4.1.0", "Blender")
+        self.assertAnswer(result, Status.UNKNOWN, Why.NO_VERSION, self.PLACE)
+
+    def test_a_place_that_cannot_be_known(self):
+        environ = {name: value for name, value in ENVIRON.items() if name != "HOME"}
+        result, = self.blender("Blender 4.1.0", None, environ=environ)
+        self.assertUnread(result, "HOME", Reason.MISSING)
 
 
 class FolderTest(Case):
@@ -327,6 +403,7 @@ class SurveyTest(Case):
         python, room, service, boxed = found["repos"][0]["needs"]
         self.assertEqual(python["found"], {"path": "/usr/bin/python3", "version": "3.9.0"})
         self.assertEqual((room["name"], room["bytes"], room["why"]), (MODELS, FREE + 1, "room"))
+        self.assertEqual([need["there"] for need in (python, room, service, boxed)], [None, FREE, None, None])
         self.assertEqual(service["problem"], {"source": "/proc/net/tcp", "reason": "missing"})
         self.assertEqual((boxed["box"], boxed["status"], boxed["source"]), ("example-dev", "unknown", None))
 
@@ -376,8 +453,12 @@ class CatalogTest(unittest.TestCase):
     def test_the_place_of_blender_has_the_version_that_is_asked(self):
         asked = {need.version.removeprefix("==") for need in self.needs if need.name == "blender"}
         self.assertEqual(len(asked), 1)
+        version = asked.pop()
         for place in self.catalog.tools["blender"].places:
-            self.assertIn(f"/{asked.pop()}/", f"{place}/")
+            self.assertIn(f"/{version}/", f"{place}/")
+
+    def test_rustup_lists_the_versions_there_are(self):
+        self.assertEqual({name for name, entry in self.catalog.tools.items() if entry.lists}, {"rustup"})
 
 
 if __name__ == "__main__":

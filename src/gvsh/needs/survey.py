@@ -1,5 +1,6 @@
 """Each need against the machine, and its document gvsh.need/0. It only reads."""
 
+import os
 import re
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass
@@ -77,14 +78,19 @@ class _Machine:
             return path
         return self.home().rstrip("/") + path[1:] or "/"
 
+    def _places(self, name: str) -> tuple[list[str], ReadError | None]:
+        """Where the catalogue says it can be besides PATH, and why one of those cannot be known."""
+        places, unread = [], None
+        for place in self._catalog.tools.get(name, Tool()).places:
+            try:
+                places.append(self._expand(place))
+            except ReadError as error:
+                unread = error
+        return places, unread
+
     def _program(self, name: str) -> str | None:
         def ask() -> str | None:
-            places, unread = [], None
-            for place in self._catalog.tools.get(name, Tool()).places:
-                try:
-                    places.append(self._expand(place))
-                except ReadError as error:
-                    unread = error
+            places, unread = self._places(name)
             found = self._platform.program(name, places)
             if found is None and unread is not None:
                 raise unread
@@ -94,7 +100,7 @@ class _Machine:
 
     def _versions(self, name: str, path: str) -> tuple[str, ...]:
         command = (path, *self._catalog.tools[name].version)
-        output = self._once(("version", name), lambda: self._platform.output(command, VERSION_SECONDS))
+        output = self._once(("version", path), lambda: self._platform.output(command, VERSION_SECONDS))
         return tuple(_VERSION.findall(output))
 
     def check(self, need: Need) -> Result:
@@ -140,13 +146,39 @@ class _Machine:
         return None, unread
 
     def _found(self, need: Need, path: str) -> Result:
+        """With a version asked, the one of PATH and then that of each place: the first that has it wins. If none does,
+        one that could not be read keeps it from being said to be missing."""
         if need.version is None:
             return Result(need, Status.MET, found=Found(path))
+        places, lost = self._places(need.name)
+        others = (f"{place.rstrip('/')}/{need.name}" for place in places if os.path.isabs(place))
+        short = doubt = None
+        for candidate in dict.fromkeys((path, *others)):
+            try:
+                result = self._judge(need, candidate)
+            except ReadError as error:
+                # A place without the program is not one that could not be read.
+                if candidate == path or error.reason is not Reason.MISSING:
+                    doubt = doubt or Result(need, Status.UNKNOWN, Why.UNREAD, problem=error)
+                continue
+            if result.status is Status.MET:
+                return result
+            if result.status is Status.UNKNOWN:
+                doubt = doubt or result
+            else:
+                short = short or result
+        if lost is not None:
+            doubt = doubt or Result(need, Status.UNKNOWN, Why.UNREAD, problem=lost)
+        return doubt or short
+
+    def _judge(self, need: Need, path: str) -> Result:
+        """The version of one program against the one asked; raises ReadError."""
         versions = self._versions(need.name, path)
-        if not versions:
+        # An empty list says that it is not installed; a program that does not say its own version says nothing.
+        if not versions and not self._catalog.tools[need.name].lists:
             return Result(need, Status.UNKNOWN, Why.NO_VERSION, Found(path))
         good = [version for version in versions if satisfies(version, need.version)]
-        found = Found(path, max(good or versions, key=_numbers))
+        found = Found(path, max(good or versions, key=_numbers, default=None))
         if good:
             return Result(need, Status.MET, found=found)
         return Result(need, Status.MISSING, Why.VERSION, found)
@@ -226,6 +258,7 @@ def document(found: Survey) -> dict[str, object]:
             "use": asked.use.value,
             "version": asked.version,
             "bytes": asked.bytes,
+            "there": result.there,
             "status": result.status.value,
             "why": result.why and result.why.value,
             "found": result.found and {"path": name(result.found.path), "version": result.found.version},
