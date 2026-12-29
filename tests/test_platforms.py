@@ -248,12 +248,39 @@ class TemperatureTest(MachineCase):
 
         self.on(files, check)
 
+    def test_declared_fault(self):
+        files = {
+            f"{HWMON}/hwmon0/name": "a\n",
+            f"{HWMON}/hwmon0/temp1_input": "-128000\n",
+            f"{HWMON}/hwmon0/temp1_fault": "1\n",
+            f"{HWMON}/hwmon0/temp2_input": "3000\n",
+            f"{HWMON}/hwmon0/temp2_fault": "0\n",
+            f"{HWMON}/hwmon0/temp3_input": "4000\n",
+            f"{HWMON}/hwmon0/temp3_fault": None,
+        }
+
+        def check(platform):
+            listing = platform.temperatures()
+            self.assertEqual(listing.items, (Temperature("a", "temp2", 3.0, None),))
+            self.assertEqual(problems(listing), [
+                ("/sys/class/hwmon/hwmon0/temp1_fault", Reason.FAILED),
+                ("/sys/class/hwmon/hwmon0/temp3_fault", Reason.FAILED),
+            ])
+
+        self.on(files, check)
+
+    def test_vanished_chip(self):
+        root = build(self, {HWMON: None})
+        (root / HWMON / "hwmon0").symlink_to("gone")
+        listing = detect(root, ENVIRON).temperatures()
+        self.assertEqual(problems(listing), [("/sys/class/hwmon/hwmon0", Reason.MISSING)])
+
     def test_no_directory_and_unreadable_directory(self):
         def none(platform):
             self.assertEqual((platform.temperatures().items, platform.temperatures().problems), ((), ()))
             self.assertIs(platform.capabilities()[Capability.TEMPERATURE], NO)
 
-        self.on({}, none)
+        self.on({"sys/class": None}, none)
 
         def broken(platform):
             self.assertEqual(problems(platform.temperatures()), [("/sys/class/hwmon", Reason.FAILED)])
@@ -319,16 +346,31 @@ class BatteryTest(MachineCase):
     def test_capability(self):
         self.capability(steam_deck(), Capability.BATTERY, YES)
         self.capability(linux_pc(), Capability.BATTERY, NO)
-        self.capability({}, Capability.BATTERY, NO)
+        self.capability({"sys/class": None}, Capability.BATTERY, NO)
         self.capability(supply(type="Battery", scope="Device"), Capability.BATTERY, NO)
         self.capability(supply(type=None), Capability.BATTERY, UNKNOWN)
         self.capability({SUPPLIES: "a file\n"}, Capability.BATTERY, UNKNOWN)
 
 
 class CapabilityTest(MachineCase):
+    def test_no_sys_class(self):
+        def check(platform):
+            for listing in (platform.batteries(), platform.temperatures()):
+                self.assertEqual((listing.items, problems(listing)), ((), [("/sys/class", Reason.MISSING)]))
+            capabilities = platform.capabilities()
+            for capability in (Capability.BATTERY, Capability.TEMPERATURE, Capability.MICROSD):
+                self.assertIs(capabilities[capability], UNKNOWN, capability)
+
+        self.on({}, check)
+
+    def test_vanished_mmc_host_is_not_a_slot(self):
+        root = build(self, {HOSTS: None})
+        (root / HOSTS / "mmc0").symlink_to("gone")
+        self.assertIs(detect(root, ENVIRON).capabilities()[Capability.MICROSD], UNKNOWN)
+
     def test_microsd(self):
         cases = [
-            ("no hosts", {}, NO),
+            ("no hosts", {"sys/class": None}, NO),
             ("empty slot", {f"{HOSTS}/mmc0": None}, YES),
             ("SD card", {f"{HOSTS}/mmc0/mmc0:0001/type": "SD\n"}, YES),
             ("eMMC only", {f"{HOSTS}/mmc0/mmc0:0001/type": "MMC\n"}, NO),
@@ -361,17 +403,24 @@ class CapabilityTest(MachineCase):
         files = {"opt/bin/flatpak": PROGRAM, "bin/flatpak": PROGRAM}
         self.capability(files, Capability.FLATPAK, YES, {"PATH": "/usr/bin:/opt/bin"})
         # Relative and empty entries would be looked up under the root if they were not skipped.
-        self.capability(files, Capability.FLATPAK, NO, {"PATH": "bin::opt/bin"})
-        self.capability({"flatpak": PROGRAM}, Capability.FLATPAK, NO, {"PATH": ""})
-        self.capability(files, Capability.FLATPAK, NO, {})
+        self.capability(files, Capability.FLATPAK, UNKNOWN, {"PATH": "bin::opt/bin"})
+        self.capability({"flatpak": PROGRAM}, Capability.FLATPAK, UNKNOWN, {"PATH": ""})
+        self.capability(files, Capability.FLATPAK, UNKNOWN, {})
+
+    def test_nowhere_to_look(self):
+        root = build(self, steam_deck())
+        capabilities = detect(root, {}).capabilities()
+        for capability in (Capability.FLATPAK, Capability.CONTAINERS, Capability.POWER_CONTROL, Capability.STEAM):
+            self.assertIs(capabilities[capability], UNKNOWN, capability)
 
     def test_steam_data(self):
         for data in (".local/share/Steam", ".var/app/com.valvesoftware.Steam"):
             with self.subTest(data):
                 files = {f"home/user/{data}": None}
                 self.capability(files, Capability.STEAM, YES)
-                self.capability(files, Capability.STEAM, NO, {"PATH": "/usr/bin"})
-                self.capability(files, Capability.STEAM, NO, {"HOME": "home/user"})
+                self.capability(files, Capability.STEAM, UNKNOWN, {"PATH": "/usr/bin"})
+                self.capability(files, Capability.STEAM, UNKNOWN, {"PATH": "/usr/bin", "HOME": "home/user"})
+        self.capability({"usr/bin/steam": PROGRAM}, Capability.STEAM, YES, {"PATH": "/usr/bin"})
 
     def test_systemd(self):
         self.capability({"run/systemd/system": None}, Capability.SYSTEMD, YES)
@@ -395,6 +444,16 @@ class CapabilityTest(MachineCase):
         files = {"etc/os-release": "ID=other\n", "usr/bin/steamosctl": PROGRAM}
         self.assertIs(detect(build(self, files), ENVIRON).capabilities()[Capability.POWER_CONTROL], NO)
 
+    def test_power_control_of_an_unrecognised_system(self):
+        for release in (None, "ID=steamos\nEXTRA=two words\n"):
+            with self.subTest(release=release):
+                files = steam_deck()
+                del files["etc/os-release"]
+                if release:
+                    files["etc/os-release"] = release
+                platform = detect(build(self, files), ENVIRON)
+                self.assertIs(platform.capabilities()[Capability.POWER_CONTROL], UNKNOWN)
+
     def test_answer_has_no_truth_value(self):
         for answer in Answer:
             with self.subTest(answer), self.assertRaisesRegex(TypeError, "no truth value"):
@@ -408,6 +467,11 @@ class LayerTest(MachineCase):
         self.assertEqual(detect(build(self, steam_deck()), ENVIRON).layers(), deck)
         pc = {**common, Layer.BOX: YES, Layer.ROOTFS: UNKNOWN}
         self.assertEqual(detect(build(self, linux_pc()), ENVIRON).layers(), pc)
+
+
+    def test_unknown_layers_stay(self):
+        layers = detect(build(self, steam_deck()), {}).layers()
+        self.assertEqual((layers.get(Layer.FLATPAK), layers.get(Layer.BOX)), (UNKNOWN, UNKNOWN))
 
 
 class InterfaceTest(MachineCase):

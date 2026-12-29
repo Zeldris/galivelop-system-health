@@ -47,7 +47,7 @@ class Layer(str, Enum):
 
 
 class Reason(str, Enum):
-    """Why something could not be read."""
+    """Why something could not be read. FAILED also covers a sensor that declares a fault."""
 
     MISSING = "missing"
     DENIED = "denied"
@@ -137,6 +137,7 @@ class Platform(Protocol):
     def layers(self) -> Mapping[Layer, Answer]:
         """The layers this machine has, each with whether a change there survives a system update.
 
+        A layer the machine does not have is absent; one it could not be found out about is UNKNOWN.
         Surviving is not permission: nothing is installed in rootfs.
         """
 
