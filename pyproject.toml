@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gvsh"
+dynamic = ["version"]
+description = "Looks after the machine you work on, starting with a Steam Deck running SteamOS."
+requires-python = ">=3.10"
+dependencies = []
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.scripts]
+gvsh = "gvsh.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "gvsh.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+gvsh = ["locales/*.json"]

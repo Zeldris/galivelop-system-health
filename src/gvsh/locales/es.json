@@ -1,0 +1,12 @@
+{
+  "cli.description": "Cuida la máquina en la que se trabaja. Todavía no tiene órdenes.",
+  "cli.usage_prefix": "uso: ",
+  "cli.options_heading": "opciones",
+  "cli.help_help": "enseña esta ayuda y sale",
+  "cli.version_help": "enseña la versión y sale",
+  "cli.lang_help": "idioma de los textos (por defecto, el del sistema)",
+  "cli.error": "{prog}: error de uso: {message}",
+  "cli.invalid_command_line": "línea de órdenes no válida: {args}",
+  "cli.invalid_language": "valor no válido para --lang: {value} (vale: {choices})",
+  "cli.unrecognized_arguments": "argumentos no reconocidos: {args}"
+}

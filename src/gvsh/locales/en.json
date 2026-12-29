@@ -1,0 +1,12 @@
+{
+  "cli.description": "Looks after the machine you work on. It has no commands yet.",
+  "cli.usage_prefix": "usage: ",
+  "cli.options_heading": "options",
+  "cli.help_help": "show this help and exit",
+  "cli.version_help": "show the version and exit",
+  "cli.lang_help": "language of the texts (default: the system's)",
+  "cli.error": "{prog}: error: {message}",
+  "cli.invalid_command_line": "invalid command line: {args}",
+  "cli.invalid_language": "invalid value for --lang: {value} (choose from: {choices})",
+  "cli.unrecognized_arguments": "unrecognized arguments: {args}"
+}

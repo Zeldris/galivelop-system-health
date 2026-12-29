@@ -11,8 +11,8 @@
 | **Rama** | `claude/sh-4-esqueleto`, que sale de `version/0.1.0` (abierta desde `main` el 2026-12-29) y vuelve a ella por PR |
 | **Fase / tarea** | `0.1` «Ver»: SH-4 en curso (esqueleto del paquete). Presupuesto de compactaciones: 0. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
 | **Último punto estable** | `main` tras el PR #4, que cerró la `0.0` |
-| **Siguiente paso** | SH-4: paquete `src/gvsh`, tests con `unittest`, matriz de Python en el CI y textos es/en; luego revisión de su diff y PR a `version/0.1.0` |
-| **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde |
+| **Siguiente paso** | SH-4 escrito y subido (paquete `src/gvsh`, tests, matriz de Python y textos es/en): revisión de su diff y PR a `version/0.1.0`; 3.15 solo se comprueba en el CI |
+| **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
 
@@ -36,6 +36,6 @@ Lo pendiente está en el archivo de `pendingFile` (`.claude/gw.json`; por defect
 ## Comprobar el estado
 
 - Últimos commits: `git fetch origin <rama> && git log --oneline -5 origin/<rama>`.
-- El check: `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`.
+- El check: `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`.
 - Flujo bien montado: `python3 .claude/gw/scripts/doctor.py`.
 - Estado de la bitácora tal como lo recibe una sesión nueva: `python3 .claude/gw/scripts/recover.py --state`.
