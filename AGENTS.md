@@ -149,8 +149,9 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
   borrados fuera del repo) sin que la persona confirme esa acción concreta. Leer el estado sí se puede.
 - **Ramas (D-11):** rama de trabajo `claude/sh-<n>-<tema>` → PR → `version/x.y.z` → PR → `main`; nunca de trabajo a `main`.
   La de versión sale de `main` al abrir la versión. El PR de una tarea pide CI en verde y la fase 1 (revisión de su
-  diff); las fases 2 y 3, una vez por versión, antes de su PR a `main`. Los dos se fusionan con confirmación de la
-  persona. Desde `0.1.0`, etiqueta `vX.Y.Z` tras fusionar en `main`.
+  diff); las fases 2 y 3, una vez por versión, antes de su PR a `main`. El de una tarea lo fusiona
+  la sesión sin preguntar, con el CI en verde y la revisión hecha; el de la versión a `main` pide confirmación de la persona
+  (2026-12-29). Desde `0.1.0`, etiqueta `vX.Y.Z` tras fusionar en `main`.
 - **Sin `sudo` desde una sesión ni desde `gvsh`:** se pide a la persona o se apunta en [`docs/sudo.md`](docs/sudo.md);
   ella lo lanza y lo marca, y la sesión lo comprueba después.
 - **Los demás repos se leen, nunca se modifican:** lo que necesiten cambiar se les pide por `gvsd`, con el visto bueno de
