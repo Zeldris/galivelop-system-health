@@ -7,6 +7,7 @@ What a machine answers and is not in a file comes from a SimulatedHost.
 import errno
 import json
 import os
+import stat
 import tempfile
 import unittest
 from collections.abc import Callable, Mapping
@@ -19,7 +20,7 @@ from gvsh.platforms.linux import Linux
 from gvsh.platforms.steamos import SteamOS
 
 ADAPTERS = (Linux, SteamOS)
-ENVIRON = {"PATH": "/usr/bin", "HOME": "/home/user"}
+ENVIRON = {"PATH": "/usr/bin", "HOME": "/home/user", "XDG_RUNTIME_DIR": "/run/user/1000"}
 
 
 class Executable(str):
@@ -37,14 +38,16 @@ class SimulatedHost(Host):
     """A host that never asks the real machine: any answer may be an OSError, which is raised.
 
     `spaces` maps a target to its blocks of 4 KiB (total, free, available) and its inodes (total, available); a
-    target that is not there does not exist, and one in `read_only` cannot be written. `failed` maps "system" and "user" to the output of systemctl.
+    target that is not there does not exist, and one in `read_only` cannot be written. `failed` maps "system" and
+    "user" to the output of systemctl, and `podman` is that of its `system df`.
     """
 
-    def __init__(self, spaces=None, quota=None, failed=None, read_only=()) -> None:
+    def __init__(self, spaces=None, quota=None, failed=None, read_only=(), podman=None) -> None:
         self.spaces = spaces or {}
         self.answer = quota
         self.failed = failed or {}
         self.read_only = read_only
+        self.podman = podman or failure(errno.ENOENT)
         self.asked: list[str] = []
 
     def space(self, target):
@@ -65,8 +68,15 @@ class SimulatedHost(Host):
     def quota(self, target):
         return self._given(self.answer)
 
-    def run(self, *command):
+    @staticmethod
+    def allocated(info):
+        """The length of a file, and nothing for a directory: real blocks depend on the filesystem of the tests."""
+        return 0 if stat.S_ISDIR(info.st_mode) else info.st_size
+
+    def run(self, *command, seconds=None):
         self.asked.append(" ".join(command))
+        if command[0] == "podman":
+            return self._given(self.podman)
         manager = "user" if "--user" in command else "system"
         return self._given(self.failed.get(manager, failure(errno.ENOENT)))
 
@@ -164,6 +174,7 @@ def steam_deck() -> dict[str, str | None]:
         f"{supplies}/controller_battery/status": "Full\n",
         f"{supplies}/controller_battery/capacity": "100\n",
         "sys/class/mmc_host/mmc0/mmc0:0001/type": "SD\n",
+        "sys/class/mmc_host/mmc0/mmc0:0001/block/mmcblk0": None,
         "run/systemd/system": None,
         "usr/bin/steamosctl": PROGRAM,
         "usr/bin/steam": PROGRAM,
@@ -171,11 +182,14 @@ def steam_deck() -> dict[str, str | None]:
         "usr/bin/podman": PROGRAM,
         "usr/bin/distrobox": PROGRAM,
         "home/user/.local/share/Steam": None,
+        "home/user/.local/share/containers/storage/db.sql": "",
+        "run/user/1000/libpod/tmp/alive": "",
     }
 
 
 def deck_host() -> SimulatedHost:
-    """The Deck's answers: `/` read-only on btrfs, without inodes; a quota in /tmp smaller than its size; one failed unit."""
+    """The Deck's answers: `/` read-only on btrfs, without inodes; a quota in /tmp smaller than its size; one failed
+    unit; a podman in use that lists nothing."""
     return SimulatedHost(
         spaces={
             "/": (1000, 300, 200, 0, 0),
@@ -186,7 +200,15 @@ def deck_host() -> SimulatedHost:
         quota=(6000000, 2048000),
         failed={"system": units("example.service"), "user": units()},
         read_only=("/",),
+        podman="[]",
     )
+
+
+def podman_usage(images=(0, 0, 0, 0), containers=(0, 0, 0, 0), volumes=(0, 0, 0, 0)) -> str:
+    """The output of `podman system df` for these (total, active, bytes, unused bytes)."""
+    keys = ("Total", "Active", "RawSize", "RawReclaimable")
+    kinds = {"Images": images, "Containers": containers, "Local Volumes": volumes}
+    return json.dumps([{"Type": kind, **dict(zip(keys, numbers))} for kind, numbers in kinds.items()])
 
 
 def linux_pc() -> dict[str, str | None]:

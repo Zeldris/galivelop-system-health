@@ -2,8 +2,9 @@
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 
+from gvsh.clock import now
 from gvsh.diagnosis.reading import Outcome, Reading, Unit
 from gvsh.platforms import Answer, Capability, Platform, ReadError, Space
 
@@ -128,11 +129,6 @@ PROBES = (
     Probe("battery", _battery, Capability.BATTERY),
     Probe("services", _services, Capability.SYSTEMD),
 )
-
-
-def now() -> datetime:
-    """The time, with its zone."""
-    return datetime.now(timezone.utc)
 
 
 def take(

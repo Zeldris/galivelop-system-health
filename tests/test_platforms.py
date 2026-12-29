@@ -1,9 +1,11 @@
 """The platform context over simulated machines, and a smoke test on the real one."""
 
 import errno
+import json
 import os
 import re
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -17,6 +19,7 @@ from gvsh.platforms import (
     Answer,
     Battery,
     Capability,
+    ContainerUsage,
     FailedUnits,
     Kernel,
     Layer,
@@ -30,7 +33,7 @@ from gvsh.platforms import (
     detect,
 )
 from gvsh.platforms import host as host_module
-from gvsh.platforms.host import Host
+from gvsh.platforms.host import TEXT_BYTES, Host
 from tests.machines import (
     ENVIRON,
     PROGRAM,
@@ -42,6 +45,7 @@ from tests.machines import (
     linux_pc,
     meminfo,
     pc_host,
+    podman_usage,
     steam_deck,
     units,
 )
@@ -385,6 +389,228 @@ class SpaceTest(MachineCase):
         denied = SimulatedHost(quota=failure(errno.EPERM))
         self.on({}, lambda p: self.assertFails(p.temporary, "/tmp", Reason.MISSING), host=denied)
         self.on({}, lambda p: self.assertFails(p.temporary_quota, "/tmp", Reason.DENIED), host=denied)
+
+
+class HomeTest(MachineCase):
+    def test_without_links(self):
+        root = build(self, {"var/home/user": None})
+        (root / "home").symlink_to("var/home")
+        self.assertEqual(detect(root, ENVIRON).home(), "/var/home/user")
+        self.assertEqual(detect(root, {"HOME": "/home/user/"}).home(), "/var/home/user")
+        self.assertEqual(detect(root, {"HOME": "/"}).home(), "/")
+
+    def test_nowhere(self):
+        for environ in ({}, {"HOME": ""}, {"HOME": "user"}):
+            with self.subTest(environ), self.assertRaises(ReadError) as raised:
+                detect(build(self, {}), environ).home()
+            self.assertEqual((raised.exception.source, raised.exception.reason), ("HOME", Reason.MISSING))
+
+
+class FolderTest(MachineCase):
+    def test_what_is_right_inside(self):
+        root = build(self, {"a/one": "12345", "a/two": "123", "a/inside/deep": "1234567", "b/other": "1"})
+        (root / "a/link").symlink_to("../b")
+        (root / "a/file-link").symlink_to("one")
+        os.link(root / "a/two", root / "b/two")
+        folder = detect(root, ENVIRON, SimulatedHost()).folder("/a")
+        info = (root / "a/two").stat()
+        # Of a link counts what itself takes, not what it points to.
+        links = len("../b") + len("one")
+        self.assertEqual((folder.size, folder.unread), (5 + links, 0))
+        self.assertEqual(folder.folders, ("inside",))
+        self.assertEqual(sorted(folder.files), ["one", "two"])
+        self.assertEqual(folder.links, (((info.st_dev, info.st_ino), 3),))
+
+    def test_not_a_directory(self):
+        root = build(self, {"a/one": "1"})
+        (root / "link").symlink_to("a")
+        for path in ("/a/one", "/link", "/not-there"):
+            with self.subTest(path), self.assertRaises(ReadError) as raised:
+                detect(root, ENVIRON, SimulatedHost()).folder(path)
+            self.assertEqual((raised.exception.source, raised.exception.reason), (path, Reason.MISSING))
+
+    @NOT_ROOT
+    def test_denied(self):
+        root = build(self, {"a/one": "1"})
+        (root / "a").chmod(0)
+        self.addCleanup((root / "a").chmod, 0o755)
+        with self.assertRaises(ReadError) as raised:
+            detect(root, ENVIRON, SimulatedHost()).folder("/a")
+        self.assertIs(raised.exception.reason, Reason.DENIED)
+
+    def test_blocks_and_not_length(self):
+        """A file with a hole takes less than its length."""
+        root = build(self, {"a": None})
+        with open(root / "a/hole", "wb") as file:
+            file.truncate(50_000_000)
+        self.assertLess(Host(root).folder(root / "a").size, 1_000_000)
+
+
+class TextTest(MachineCase):
+    """What others left where a small text file is looked for."""
+
+    def setUp(self):
+        self.root = build(self, {"a/text": "caf\udce9\n"})
+        self.platform = detect(self.root, ENVIRON, SimulatedHost())
+
+        def give_up(*_):
+            raise AssertionError("still waiting")
+
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, give_up))
+        self.addCleanup(signal.setitimer, signal.ITIMER_REAL, 0)
+        signal.setitimer(signal.ITIMER_REAL, 5)
+
+    def test_regular(self):
+        (self.root / "a/link").symlink_to("text")
+        for path in ("/a/text", "/a/link"):
+            self.assertEqual(self.platform.text(path), "caf\udce9\n")
+        self.assertFails(lambda: self.platform.text("/a/none"), "/a/none", Reason.MISSING)
+        self.assertFails(lambda: self.platform.text("/a"), "/a", Reason.FAILED)
+
+    def test_pipe(self):
+        os.mkfifo(self.root / "a/pipe")
+        self.assertFails(lambda: self.platform.text("/a/pipe"), "/a/pipe", Reason.FAILED)
+
+    def test_socket(self):
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(self.root / "a/socket"))
+            self.assertFails(lambda: self.platform.text("/a/socket"), "/a/socket", Reason.FAILED)
+
+    def test_device(self):
+        (self.root / "a/device").symlink_to("/dev/null")
+        self.assertFails(lambda: self.platform.text("/a/device"), "/a/device", Reason.FAILED)
+
+    def test_too_big(self):
+        """Not cut: half a file says something else."""
+        for name, size in (("fits", TEXT_BYTES), ("big", TEXT_BYTES + 1)):
+            with open(self.root / name, "wb") as file:
+                file.truncate(size)
+        self.assertEqual(len(self.platform.text("/fits")), TEXT_BYTES)
+        self.assertFails(lambda: self.platform.text("/big"), "/big", Reason.FAILED)
+
+    def test_a_name_that_cannot_be(self):
+        for path in ("/a\0b/.git/config", "/a/\ud800"):
+            with self.subTest(repr(path)):
+                self.assertFails(lambda path=path: self.platform.text(path), path, Reason.MISSING)
+
+    def test_the_kernel_files_have_no_limit(self):
+        line = "{0} 1 0:{0} / /mnt/{0} rw - tmpfs tmpfs rw\n"
+        count = TEXT_BYTES // 30
+        text = "".join(line.format(number) for number in range(2, count + 2))
+        self.assertGreater(len(text), TEXT_BYTES)
+        self.on({"proc/self/mountinfo": text}, lambda p: self.assertEqual(len(p.mounts()), count))
+
+
+class CardTest(MachineCase):
+    def slots(self, files, expected, faults=()):
+        def check(platform):
+            listing = platform.unmounted_cards()
+            self.assertEqual((listing.items, tuple(problems(listing))), (tuple(expected), tuple(faults)))
+
+        self.on(files, check)
+
+    def test_mounted(self):
+        self.slots(steam_deck(), [])
+        self.slots(linux_pc(), [])
+
+    def test_not_mounted(self):
+        files = steam_deck()
+        files["proc/self/mountinfo"] = "25 1 259:5 / / rw - ext4 /dev/nvme0n1p5 rw\n"
+        self.slots(files, ["mmc0"])
+
+    def test_another_disk_with_a_longer_name(self):
+        files = steam_deck()
+        files["proc/self/mountinfo"] = "25 1 179:9 / / rw - ext4 /dev/mmcblk01p1 rw\n"
+        self.slots(files, ["mmc0"])
+
+    def test_empty_slot_and_built_in_storage(self):
+        files = {**linux_pc(), f"{HOSTS}/mmc0": None, f"{HOSTS}/mmc1/mmc1:0001/type": "MMC\n"}
+        self.slots(files, ["mmc0"])
+
+    def test_unreadable(self):
+        files = {**linux_pc(), f"{HOSTS}/mmc0/mmc0:0001/block": None}
+        self.slots(files, [], [(f"/{HOSTS}/mmc0/mmc0:0001/type", Reason.MISSING)])
+
+
+class ContainerUsageTest(MachineCase):
+    ASKED = "podman system df --format json"
+    STORAGE = "home/user/.local/share/containers/storage"
+    ALIVE = "run/user/1000/libpod/tmp/alive"
+
+    def usage(self, output, without=(), environ=ENVIRON):
+        """The listing and the commands that were run, with each adapter, on a Deck without some of its files."""
+        files = {name: content for name, content in steam_deck().items() if name not in without}
+        files[self.STORAGE] = None
+        host = SimulatedHost(podman=output)
+        found = []
+        self.on(files, lambda platform: found.append(platform.container_usage()), environ, host)
+        self.assertEqual(found[0].items, found[1].items)
+        return found[0], host.asked
+
+    def test_by_kind(self):
+        listing, _ = self.usage(podman_usage(images=(12, 3, 6000, 5000), volumes=(1, 1, 30, 0)))
+        self.assertEqual(listing.items, (
+            ContainerUsage("podman", "images", 12, 3, 6000, 5000),
+            ContainerUsage("podman", "containers", 0, 0, 0, 0),
+            ContainerUsage("podman", "volumes", 1, 1, 30, 0),
+        ))
+        self.assertEqual(listing.problems, ())
+
+    def test_not_asked_if_it_keeps_nothing_or_is_not_there(self):
+        """Asking would create its database."""
+        for name in (f"{self.STORAGE}/db.sql", "usr/bin/podman"):
+            with self.subTest(without=name):
+                listing, asked = self.usage(podman_usage(), without=(name,))
+                self.assertEqual((listing.items, listing.problems, asked), ((), (), []))
+
+    def test_not_asked_if_it_would_be_its_first_use_since_the_boot(self):
+        """Asking would refresh its database and leave a process running."""
+        no_runtime = {name: value for name, value in ENVIRON.items() if name != "XDG_RUNTIME_DIR"}
+        for without, environ, source in (
+            ((self.ALIVE,), ENVIRON, f"/{self.ALIVE}"),
+            ((), no_runtime, "XDG_RUNTIME_DIR"),
+            ((), {**ENVIRON, "XDG_RUNTIME_DIR": "run/user/1000"}, "XDG_RUNTIME_DIR"),
+        ):
+            with self.subTest(source, environ=environ):
+                listing, asked = self.usage(podman_usage(), without, environ)
+                self.assertEqual((listing.items, problems(listing), asked), ((), [(source, Reason.MISSING)], []))
+
+    def test_nowhere_to_look_for_podman(self):
+        listing, asked = self.usage(podman_usage(), environ={**ENVIRON, "PATH": ""})
+        self.assertEqual((listing.items, problems(listing), asked), ((), [("PATH", Reason.MISSING)], []))
+
+    @NOT_ROOT
+    def test_denied(self):
+        for name, source, reason in (
+            (self.STORAGE, f"/{self.STORAGE}/db.sql", Reason.DENIED),
+            ("usr/bin", "PATH", Reason.FAILED),
+            ("run/user/1000", f"/{self.ALIVE}", Reason.DENIED),
+        ):
+            with self.subTest(name):
+                root = build(self, steam_deck())
+                self.locked(root, name)
+                host = SimulatedHost(podman=podman_usage())
+                listing = detect(root, ENVIRON, host).container_usage()
+                self.assertEqual((listing.items, problems(listing), host.asked), ((), [(source, reason)], []))
+
+    def test_failures(self):
+        cases = [
+            (failure(errno.ETIMEDOUT), Reason.FAILED),
+            ("not json", Reason.MALFORMED),
+            ('{"Type": "Images"}', Reason.MALFORMED),
+            ('[{"Type": "Pods", "Total": 1, "Active": 1, "RawSize": 1, "RawReclaimable": 1}]', Reason.MALFORMED),
+            ('[{"Type": "Images"}]', Reason.MALFORMED),
+        ]
+        entry = {"Type": "Images", "Total": 1, "Active": 1, "RawSize": 1, "RawReclaimable": 1}
+        for key in ("Total", "Active", "RawSize", "RawReclaimable"):
+            for value in (-200, 1.5, True, "1", None, float("inf"), float("nan")):
+                cases.append((json.dumps([{**entry, key: value}]), Reason.MALFORMED))
+            # An older podman does not give them all.
+            cases.append((json.dumps([{name: entry[name] for name in entry if name != key}]), Reason.MALFORMED))
+        for output, reason in cases:
+            with self.subTest(output):
+                listing, _ = self.usage(output)
+                self.assertEqual((listing.items, problems(listing)), ((), [(self.ASKED, reason)]))
 
 
 class FailedUnitsTest(MachineCase):
@@ -837,7 +1063,7 @@ class LayerTest(MachineCase):
 
 class InterfaceTest(MachineCase):
     def test_reading_changes_nothing(self):
-        for files in (steam_deck(), linux_pc()):
+        for files in (steam_deck(), {**linux_pc(), "home/user": None}):
             root = build(self, files)
             before = snapshot(root)
             platform = detect(root, ENVIRON, deck_host())
@@ -853,6 +1079,9 @@ class InterfaceTest(MachineCase):
             platform.mounts()
             platform.temperatures()
             platform.batteries()
+            platform.unmounted_cards()
+            platform.container_usage()
+            platform.folder(platform.home())
             self.assertEqual(snapshot(root), before)
 
     def test_real_machine(self):

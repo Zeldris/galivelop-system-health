@@ -13,7 +13,9 @@ from gvsh.platforms.model import (
     Answer,
     Battery,
     Capability,
+    ContainerUsage,
     FailedUnits,
+    Folder,
     Kernel,
     Layer,
     Listing,
@@ -43,6 +45,17 @@ FAILED_UNITS = {
     "system": ("systemctl", "list-units", "--failed", "--output=json", "--no-pager"),
     "user": ("systemctl", "--user", "list-units", "--failed", "--output=json", "--no-pager"),
 }
+# Relative to the home directory. Without its database podman has kept nothing, and asking would create it. Asking is
+# not free of writes even so: podman makes its mark overlay/.has-mount-program again, and creates the locks it misses.
+PODMAN_STORAGE = ".local/share/containers/storage"
+PODMAN_DATABASE = f"{PODMAN_STORAGE}/db.sql"
+# Relative to XDG_RUNTIME_DIR. Podman makes it on its first use after a boot, when it also refreshes its database and
+# leaves a process running: gvsh must not be that first use.
+PODMAN_ALIVE = "libpod/tmp/alive"
+PODMAN_USAGE = ("podman", "system", "df", "--format", "json")
+# It adds up every layer: 5.5 s for 14 GB on a Steam Deck (2026-12-29).
+PODMAN_SECONDS = 30
+PODMAN_KINDS = {"Images": "images", "Containers": "containers", "Local Volumes": "volumes"}
 # Read-only images are full by nature.
 IMAGES = ("squashfs", "erofs", "iso9660")
 MEMORY_KEYS = ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree")
@@ -76,6 +89,14 @@ def _unquote(text: str) -> str | None:
     return "".join(words) if position == len(text) else None
 
 
+def _count(value: object) -> int:
+    """`value` if it is a whole number that can count something; raises ValueError."""
+    # Not isinstance: a bool is an int too.
+    if type(value) is not int or value < 0:
+        raise ValueError(value)
+    return value
+
+
 def _any(answers: Iterable[Answer]) -> Answer:
     """YES if one is; else UNKNOWN if one is; else NO."""
     found = set(answers)
@@ -92,7 +113,10 @@ def _listed(listing: Listing) -> Answer:
 
 
 class Linux:
-    """A Linux machine seen from `root`; `environ` gives PATH and HOME, and `host` what is not in a file."""
+    """A Linux machine seen from `root`.
+
+    `environ` gives PATH, HOME and XDG_RUNTIME_DIR, and `host` what is not in a file.
+    """
 
     name = "linux"
     rootfs_survives = Answer.UNKNOWN
@@ -284,6 +308,101 @@ class Linux:
             read_only=bool(found.f_flag & os.ST_RDONLY) if read_only is None else read_only,
         )
 
+    def home(self) -> str:
+        """This user's directory, without symbolic links; raises ReadError."""
+        home = self._environ.get("HOME", "")
+        if not os.path.isabs(home):
+            raise ReadError("HOME", Reason.MISSING)
+        root = os.path.realpath(self._root)
+        real = os.path.realpath(self._path(home))
+        # A link with an absolute target leaves the root of a simulated machine: the name it had is kept.
+        inside = os.path.commonpath((root, real)) == root
+        return os.path.normpath("/" + os.path.relpath(real, root) if inside else home)
+
+    def folder(self, path: str) -> Folder:
+        """What is right in a directory; raises ReadError, also when it is a symbolic link (MISSING)."""
+        return self._access(path, self._host.folder)
+
+    def text(self, path: str) -> str:
+        """A small text file; raises ReadError, also when it is too big or not a regular file (FAILED)."""
+        return self._access(path, self._host.text).decode("utf-8", "surrogateescape")
+
+    def unmounted_cards(self) -> Listing[str]:
+        """The microSD slots without a mounted card, in it or not; raises ReadError."""
+        sources = [mount.source for mount in self.mounts()]
+        problems: list[ReadError] = []
+        slots = []
+        for slot in self._class_entries(MMC_HOSTS, problems):
+            noted = len(problems)
+            host = f"{MMC_HOSTS}/{slot}"
+            cards = [entry for entry in self._entries(host, problems) if entry.startswith("mmc") and ":" in entry]
+            mounted = []
+            for card in cards:
+                if self._optional(f"{host}/{card}/type", problems, required=True) != "SD":
+                    # Built-in storage or a radio, which are not in a slot.
+                    mounted.append(True)
+                    continue
+                for block in self._entries(f"{host}/{card}/block", problems):
+                    disk = re.compile(rf"/dev/{re.escape(block)}(p\d+)?")
+                    mounted.append(any(disk.fullmatch(source) for source in sources))
+            if len(problems) == noted and not any(mounted):
+                slots.append(slot)
+        return Listing(tuple(slots), tuple(problems))
+
+    def container_usage(self) -> Listing[ContainerUsage]:
+        """What this user's containers take, by kind; empty without podman or if it has kept nothing.
+
+        Podman is only asked if it was already used since the boot; if not, that is a problem.
+        Docker's storage belongs to root, and asking for it can start its service.
+        """
+        try:
+            home = self.home()
+        except ReadError:
+            return Listing(())
+        source = " ".join(PODMAN_USAGE)
+        try:
+            if not self._podman_kept(f"{home}/{PODMAN_DATABASE}"):
+                return Listing(())
+            self._podman_in_use()
+            output = self._ask(source, lambda: self._host.run(*PODMAN_USAGE, seconds=PODMAN_SECONDS))
+            try:
+                usages = [
+                    ContainerUsage(
+                        engine="podman",
+                        kind=PODMAN_KINDS[entry["Type"]],
+                        count=_count(entry["Total"]),
+                        active=_count(entry["Active"]),
+                        size=_count(entry["RawSize"]),
+                        unused=_count(entry["RawReclaimable"]),
+                    )
+                    for entry in json.loads(output)
+                ]
+            except (ValueError, TypeError, KeyError):
+                raise ReadError(source, Reason.MALFORMED) from None
+        except ReadError as error:
+            return Listing((), (error,))
+        return Listing(tuple(usages))
+
+    def _podman_kept(self, database: str) -> bool:
+        """Whether podman is here and has kept something; raises ReadError if it cannot be known."""
+        try:
+            self._access(database, os.stat)
+        except ReadError as error:
+            if error.reason is Reason.MISSING:
+                return False
+            raise
+        found = self._executable("podman")
+        if found is Answer.UNKNOWN:
+            raise ReadError("PATH", Reason.FAILED if self._path_directories() else Reason.MISSING)
+        return found is Answer.YES
+
+    def _podman_in_use(self) -> None:
+        """Raises ReadError unless podman was used since the boot."""
+        runtime = self._environ.get("XDG_RUNTIME_DIR", "")
+        if not os.path.isabs(runtime):
+            raise ReadError("XDG_RUNTIME_DIR", Reason.MISSING)
+        self._access(f"{runtime.rstrip('/')}/{PODMAN_ALIVE}", os.stat)
+
     def temperatures(self) -> Listing[Temperature]:
         """The temperature sensors, by chip and number."""
         sensors, problems = self._sensors()
@@ -420,10 +539,13 @@ class Linux:
         def runnable(path: Path, info: os.stat_result) -> bool:
             return stat.S_ISREG(info.st_mode) and os.access(path, os.X_OK)
 
-        directories = [entry for entry in self._environ.get("PATH", "").split(os.pathsep) if os.path.isabs(entry)]
+        directories = self._path_directories()
         if not directories:
             return Answer.UNKNOWN
         return _any(self._probe(f"{directory}/{name}", runnable) for directory in directories for name in names)
+
+    def _path_directories(self) -> list[str]:
+        return [entry for entry in self._environ.get("PATH", "").split(os.pathsep) if os.path.isabs(entry)]
 
     def _probe(self, source: str, test: Callable[[Path, os.stat_result], bool]) -> Answer:
         path = self._path(source)

@@ -12,13 +12,15 @@ import shlex
 import sys
 from collections.abc import Sequence
 
-from gvsh import __version__
-from gvsh.check import render
-from gvsh.diagnosis import document, examine
+from gvsh import __version__, check, space
+from gvsh.areas import document as space_document, survey
+from gvsh.diagnosis import document as report_document, examine
 from gvsh.platforms import detect
 from gvsh.texts import SUPPORTED, Texts, choose_language
 
 USAGE_ERROR = 2
+# What a shell gives to a command that Ctrl-C stops.
+INTERRUPTED = 130
 
 
 class _UsageError(Exception):
@@ -59,9 +61,6 @@ def _build_parser(texts: Texts) -> tuple[_Parser, dict[str, _Parser]]:
     }
     parser = _Parser(prog="gvsh", description=texts("cli.description"), **settings)
     commands = parser.add_subparsers(dest="command", title=texts("cli.commands_heading"))
-    check = commands.add_parser(
-        "check", help=texts("cli.check_help"), description=texts("cli.check_help"), **settings
-    )
 
     def add_options(target: _Parser, flags: dict[str, str], **defaults: str) -> None:
         """`flags` (without a value) and the options of every command: name -> catalog key of the help."""
@@ -78,7 +77,10 @@ def _build_parser(texts: Texts) -> tuple[_Parser, dict[str, _Parser]]:
 
     add_options(parser, {"--version": "cli.version_help"})
     # Without SUPPRESS, the default of the command would replace what was given before its name.
-    add_options(check, {"--json": "cli.json_help"}, default=argparse.SUPPRESS)
+    for name, json_help in (("check", "cli.json_help"), ("space", "cli.space_json_help")):
+        about = texts(f"cli.{name}_help")
+        command = commands.add_parser(name, help=about, description=about, **settings)
+        add_options(command, {"--json": json_help}, default=argparse.SUPPRESS)
     return parser, commands.choices
 
 
@@ -101,10 +103,14 @@ def _usage_error(parser: _Parser, texts: Texts, message: str) -> int:
     return USAGE_ERROR
 
 
-def _check(texts: Texts, as_json: bool) -> None:
-    report = examine(detect())
+def _run(command: str, texts: Texts, as_json: bool) -> None:
+    look, document, render = {
+        "check": (examine, report_document, check.render),
+        "space": (survey, space_document, space.render),
+    }[command]
+    found = look(detect())
     # Only ASCII in JSON: the escapes of an output that cannot encode a character would not be valid there.
-    print(json.dumps(document(report), indent=2, allow_nan=False) if as_json else render(report, texts))
+    print(json.dumps(document(found), indent=2, allow_nan=False) if as_json else render(found, texts))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -137,5 +143,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.version:
         print(f"gvsh {__version__}")
     else:
-        _check(texts, args.json)
+        try:
+            _run(args.command, texts, args.json)
+        except KeyboardInterrupt:
+            return INTERRUPTED
     return 0

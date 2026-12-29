@@ -5,8 +5,9 @@
 - (2026-12-28) La subida a `main` pide `.claude/gw.local.json` con los nombres privados. Está hecho en la máquina de
   desarrollo; un worktree o un contenedor nuevo no lo tiene y lo recibe en `GW_LOCAL_JSON` (el JSON, no la ruta).
 - (2026-12-29) Python 3.10 ya no tiene soporte (DDD §3): decidir con la persona si el mínimo sube antes de la `1.0`.
-- (2026-12-29) El espacio `gvsh` no está en la tabla de `galivelop-artifacts` (`gart/namespaces.json`): pedírselo por
-  `gvsd`, con el visto bueno de la persona. Hasta entonces `gart --owner gvsh` falla; validar sin `--owner` funciona.
+- (2026-12-29) El espacio `gvsh` no está en la tabla de `galivelop-artifacts` (`gart/namespaces.json`): pedido con
+  `P-77zc2c`. Hasta su Entrega `gart --owner gvsh` falla; validar sin `--owner` funciona. Al llegar, comprobar el
+  commit y `gvsd close P-77zc2c`.
 - (2026-12-29) Los sensores del procesador y la GPU de la Deck (`k10temp`, `amdgpu`, `acpitz`) no dan su límite
   (`/sys/class/hwmon`, 2026-12-29), así que `gvsh check` dice su temperatura y no la juzga. Falta el límite del chip,
   con su fuente, en el adaptador `steamos`.
@@ -18,6 +19,31 @@
   reconocida enseña la línea entera y no solo la orden.
 - (2026-12-29) `gvsh check` sale siempre con 0, también con hallazgos críticos: decidir con la persona qué código da
   antes de que lo use un script.
+- (2026-12-29) `gvsh space` deja sin clasificar el almacén de podman (14,5 GB en la máquina de desarrollo): mezcla
+  imágenes, que se bajan otra vez, con contenedores y volúmenes, que no. Lo que cada parte ocupa lo dice podman aparte.
+- (2026-12-29) `gvsh space` no dice si una zona está en uso ni cuándo se usó: hace falta antes de que un plan
+  proponga borrar algo.
+- (2026-12-29) El test de `gvsh space` en la máquina real solo corre en el CI, porque recorre todos los discos. En la
+  Deck se comprobó a mano el 2026-12-29 con `gvsh space`: 44 s, y las zonas suman 191,5 de los 193,0 GB de `/home`.
+- (2026-12-29) Para SH-11, condición del plan: `steamapps/common` sale como `downloadable`, pero algunos juegos guardan
+  ahí partidas y mods. Antes de proponer borrarlo hay que buscarlos.
+- (2026-12-29) Leves de la revisión de SH-8, en montajes: un disco montado sobre un sitio con dueño (`/nix`) pierde ese
+  dueño, porque gana el patrón `{disk}`; el mismo disco montado por partes fuera de la carpeta personal no se dice;
+  `/root` o `/srv` como subvolúmenes propios salen como discos de datos; un repo montado aparte dentro de otro toma la
+  clase del catálogo; un disco local montado dentro de una carpeta en red se mira; no se ha probado con una microSD
+  cifrada ni con varias particiones.
+- (2026-12-29) Leves de la revisión de SH-8, en el recorrido: un archivo con enlaces duros cuenta en la primera zona que
+  lo ve; no está escrito de dónde salen `WORKERS`, `BATCH` y `SHARE` (`areas/walk.py`); un worktree cuyo repo está en un
+  NFS caído puede colgar la lectura; un `.git` que es un enlace simbólico no se ve, y ese repo dentro de `target` saldría
+  como `regenerable` (arreglarlo antes de que SH-11 borre nada).
+- (2026-12-29) Leves de la revisión de los arreglos de SH-8: Ctrl-C en los primeros 120 ms de `gvsh space`, mientras se
+  crean sus procesos, puede dejar trazas o salir con 0 (bloquear SIGINT con `pthread_sigmask` en el primer `submit` lo
+  arregla casi siempre), y durante el análisis de la orden da un traceback; si a un proceso del reparto lo matan justo
+  al cerrar, `gvsh space` puede quedarse colgado (1 de 34 intentos); cada AppImage abierta añade una línea a lo que no
+  se mira.
+- (2026-12-29) Leves de la revisión de SH-8, en podman: no se lee el `graphroot` de `storage.conf`; uno antiguo, con
+  BoltDB, sale como vacío; si no se ha usado desde el arranque, el motivo que se enseña («…/alive (no existe)») no se
+  entiende; ningún test llama al podman real.
 - (2026-12-29) Para SH-10: ningún test cubre el empaquetado (el punto de entrada y que el wheel lleve los JSON de `catalogs`, `locales` y
   `schemas`).
 

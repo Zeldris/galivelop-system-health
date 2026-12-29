@@ -112,8 +112,8 @@ class UsageErrorTest(unittest.TestCase):
         cases = [
             (("--nope",), "gvsh: error de uso: argumentos no reconocidos: --nope",
              "gvsh: error: unrecognized arguments: --nope"),
-            (("extra", "--version"), "gvsh: error de uso: orden no reconocida: extra --version (hay: check)",
-             "gvsh: error: unknown command: extra --version (choose from: check)"),
+            (("extra", "--version"), "gvsh: error de uso: orden no reconocida: extra --version (hay: check, space)",
+             "gvsh: error: unknown command: extra --version (choose from: check, space)"),
             (("--vers",), "gvsh: error de uso: argumentos no reconocidos: --vers",
              "gvsh: error: unrecognized arguments: --vers"),
         ]
@@ -141,7 +141,7 @@ class UsageErrorTest(unittest.TestCase):
 
     def test_empty_argument_is_visible(self):
         self.assert_usage_error(
-            ("",), "uso: gvsh", "gvsh: error de uso: orden no reconocida: '' (hay: check)", LANG="es_ES"
+            ("",), "uso: gvsh", "gvsh: error de uso: orden no reconocida: '' (hay: check, space)", LANG="es_ES"
         )
         self.assert_usage_error(
             ("check", "", "a b"), "usage: gvsh check", "gvsh: error: unrecognized arguments: '' 'a b'"
@@ -211,6 +211,35 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(*documents)
 
 
+class SpaceTest(unittest.TestCase):
+    def space(self, *argv, **environ):
+        """The output of `gvsh space` on the simulated Deck."""
+        deck = SteamOS(build(self, {**steam_deck(), "home/user/notes/a": "1"}), ENVIRON, deck_host())
+        with mock.patch("gvsh.cli.detect", return_value=deck):
+            code, out, err = run("space", *argv, **environ)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_text(self):
+        self.assertIn("/home: 159,7 MB usados de 204,8 MB", self.space(LANG="es_ES"))
+        self.assertIn("/home: 159.7 MB used of 204.8 MB", self.space(LANG="en_US"))
+
+    def test_json_is_not_translated(self):
+        documents = [json.loads(self.space("--json", "--lang", language)) for language in ("es", "en")]
+        for document in documents:
+            self.assertEqual(document["kind"], "gvsh.space/0")
+            self.assertIn("/home/user/notes", [area["path"] for area in document["areas"]])
+            del document["at"]
+        self.assertEqual(*documents)
+
+
+class InterruptTest(unittest.TestCase):
+    def test_ctrl_c(self):
+        for command in ("check", "space"):
+            with self.subTest(command), mock.patch("gvsh.cli.detect", side_effect=KeyboardInterrupt):
+                self.assertEqual(run(command), (130, "", ""))
+
+
 class SmokeTest(unittest.TestCase):
     def run_process(self, *argv, **environ):
         return subprocess.run(
@@ -235,6 +264,15 @@ class SmokeTest(unittest.TestCase):
         done = self.run_process("check", "--json", PATH=os.environ.get("PATH", ""), PYTHONIOENCODING="ascii")
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertEqual(json.loads(done.stdout)["kind"], "gvsh.report/0")
+
+    @unittest.skipUnless(os.environ.get("CI"), "it walks every disk: half a minute on a full machine")
+    def test_space_on_the_real_machine(self):
+        environ = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
+        done = self.run_process("space", "--json", PYTHONIOENCODING="ascii", **environ)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        document = json.loads(done.stdout)
+        self.assertEqual(document["kind"], "gvsh.space/0")
+        self.assertTrue(document["areas"])
 
     def test_output_without_accents(self):
         done = self.run_process(GVSH_LANG="es", PYTHONIOENCODING="ascii")

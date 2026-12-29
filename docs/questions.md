@@ -92,3 +92,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Sí a medir lo que ocupan y al perfil gaming; no a tocar partidas, bibliotecas de Steam ni versiones de Proton
 - Answer: Sí, todo
 - Answered: 2026-12-28
+
+## Q-11
+- Refs: SH-8
+- Status: open
+- Asked: 2026-12-29
+- Question: `gvsh space` pregunta a podman cuánto guarda, y podman, al responder, reescribe una marca y unos cierres suyos (invariante 1: diagnosticar no cambia nada). Solo se le pregunta si ya está en uso. 1: aceptarlo en el diseño como excepción; 2: no preguntarle nunca, y que su almacén salga solo por su tamaño.
+- Recommendation: 1: aceptarlo en el diseño como excepción
