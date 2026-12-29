@@ -1,5 +1,6 @@
 """The command line in both languages."""
 
+import argparse
 import contextlib
 import io
 import os
@@ -100,14 +101,36 @@ class UsageErrorTest(unittest.TestCase):
                 self.assert_usage_error(argv, "uso: gvsh", spanish, LANG="es_ES")
                 self.assert_usage_error(argv, "usage: gvsh", english, LANG="en_US")
 
-    def test_errors_raised_by_argparse(self):
-        for argv in (("--lang",), ("--version=1",)):
+    def test_option_at_fault(self):
+        lang = ("la opción --lang necesita un valor", "option --lang needs a value")
+        version = ("la opción --version no admite un valor", "option --version takes no value")
+        help_ = ("la opción -h/--help no admite un valor", "option -h/--help takes no value")
+        cases = [
+            (("--lang",), lang),
+            (("--help", "--lang"), lang),
+            (("--lang", "--version"), lang),
+            (("--version=1",), version),
+            (("-h=1",), help_),
+            (("--help=",), help_),
+        ]
+        for argv, (spanish, english) in cases:
             with self.subTest(argv=argv):
-                joined = " ".join(argv)
-                self.assert_usage_error(
-                    argv, "uso: gvsh", f"gvsh: error de uso: línea de órdenes no válida: {joined}", LANG="es_ES"
-                )
-                self.assert_usage_error(argv, "usage: gvsh", f"gvsh: error: invalid command line: {joined}")
+                self.assert_usage_error(argv, "uso: gvsh", f"gvsh: error de uso: {spanish}", LANG="es_ES")
+                self.assert_usage_error(argv, "usage: gvsh", f"gvsh: error: {english}")
+
+    def test_empty_argument_is_visible(self):
+        self.assert_usage_error(("",), "uso: gvsh", "gvsh: error de uso: argumentos no reconocidos: ''", LANG="es_ES")
+        self.assert_usage_error(("", "a b"), "usage: gvsh", "gvsh: error: unrecognized arguments: '' 'a b'")
+
+    def test_error_reported_through_error_method(self):
+        def reject(parser, args=None, namespace=None):
+            parser.error("argparse's own English text")
+
+        with mock.patch.object(argparse.ArgumentParser, "parse_known_args", reject):
+            self.assert_usage_error(
+                ("a b",), "uso: gvsh", "gvsh: error de uso: línea de órdenes no válida: 'a b'", LANG="es_ES"
+            )
+            self.assert_usage_error(("",), "usage: gvsh", "gvsh: error: invalid command line: ''")
 
     def test_bad_language(self):
         self.assert_usage_error(
@@ -127,15 +150,30 @@ class UsageErrorTest(unittest.TestCase):
 
 
 class SmokeTest(unittest.TestCase):
-    def test_python_dash_m(self):
-        done = subprocess.run(
-            [sys.executable, "-B", "-m", "gvsh", "--version"],
-            env={"PYTHONPATH": str(SRC)},
+    def run_process(self, *argv, **environ):
+        return subprocess.run(
+            [sys.executable, "-B", "-m", "gvsh", *argv],
+            env={"PYTHONPATH": str(SRC), **environ},
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=60,
         )
+
+    def test_python_dash_m(self):
+        done = self.run_process("--version")
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, f"gvsh {__version__}\n", ""))
+
+    def test_usage_error_exit_code(self):
+        done = self.run_process("--nope", GVSH_LANG="en", PYTHONIOENCODING="utf-8")
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("gvsh: error: unrecognized arguments: --nope", done.stderr)
+
+    def test_output_without_accents(self):
+        done = self.run_process(GVSH_LANG="es", PYTHONIOENCODING="ascii")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("uso: gvsh [-h]", done.stdout)
+        self.assertIn("Cuida la m\\xe1quina", done.stdout)
 
 
 if __name__ == "__main__":
