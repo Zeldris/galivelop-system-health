@@ -17,6 +17,7 @@ from gvsh.platforms import (
     Answer,
     Battery,
     Capability,
+    ContainerUsage,
     FailedUnits,
     Kernel,
     Layer,
@@ -42,6 +43,7 @@ from tests.machines import (
     linux_pc,
     meminfo,
     pc_host,
+    podman_usage,
     steam_deck,
     units,
 )
@@ -385,6 +387,134 @@ class SpaceTest(MachineCase):
         denied = SimulatedHost(quota=failure(errno.EPERM))
         self.on({}, lambda p: self.assertFails(p.temporary, "/tmp", Reason.MISSING), host=denied)
         self.on({}, lambda p: self.assertFails(p.temporary_quota, "/tmp", Reason.DENIED), host=denied)
+
+
+class HomeTest(MachineCase):
+    def test_without_links(self):
+        root = build(self, {"var/home/user": None})
+        (root / "home").symlink_to("var/home")
+        self.assertEqual(detect(root, ENVIRON).home(), "/var/home/user")
+        self.assertEqual(detect(root, {"HOME": "/home/user/"}).home(), "/var/home/user")
+        self.assertEqual(detect(root, {"HOME": "/"}).home(), "/")
+
+    def test_nowhere(self):
+        for environ in ({}, {"HOME": ""}, {"HOME": "user"}):
+            with self.subTest(environ), self.assertRaises(ReadError) as raised:
+                detect(build(self, {}), environ).home()
+            self.assertEqual((raised.exception.source, raised.exception.reason), ("HOME", Reason.MISSING))
+
+
+class FolderTest(MachineCase):
+    def test_what_is_right_inside(self):
+        root = build(self, {"a/one": "12345", "a/two": "123", "a/inside/deep": "1234567", "b/other": "1"})
+        (root / "a/link").symlink_to("../b")
+        (root / "a/file-link").symlink_to("one")
+        os.link(root / "a/two", root / "b/two")
+        folder = detect(root, ENVIRON, SimulatedHost()).folder("/a")
+        info = (root / "a/two").stat()
+        # Of a link counts what itself takes, not what it points to.
+        links = len("../b") + len("one")
+        self.assertEqual((folder.size, folder.unread), (5 + links, 0))
+        self.assertEqual(folder.folders, ("inside",))
+        self.assertEqual(sorted(folder.files), ["one", "two"])
+        self.assertEqual(folder.links, (((info.st_dev, info.st_ino), 3),))
+
+    def test_not_a_directory(self):
+        root = build(self, {"a/one": "1"})
+        (root / "link").symlink_to("a")
+        for path in ("/a/one", "/link", "/not-there"):
+            with self.subTest(path), self.assertRaises(ReadError) as raised:
+                detect(root, ENVIRON, SimulatedHost()).folder(path)
+            self.assertEqual((raised.exception.source, raised.exception.reason), (path, Reason.MISSING))
+
+    @NOT_ROOT
+    def test_denied(self):
+        root = build(self, {"a/one": "1"})
+        (root / "a").chmod(0)
+        self.addCleanup((root / "a").chmod, 0o755)
+        with self.assertRaises(ReadError) as raised:
+            detect(root, ENVIRON, SimulatedHost()).folder("/a")
+        self.assertIs(raised.exception.reason, Reason.DENIED)
+
+    def test_blocks_and_not_length(self):
+        """A file with a hole takes less than its length."""
+        root = build(self, {"a": None})
+        with open(root / "a/hole", "wb") as file:
+            file.truncate(50_000_000)
+        self.assertLess(Host(root).folder(root / "a").size, 1_000_000)
+
+
+class CardTest(MachineCase):
+    def slots(self, files, expected, faults=()):
+        def check(platform):
+            listing = platform.unmounted_cards()
+            self.assertEqual((listing.items, tuple(problems(listing))), (tuple(expected), tuple(faults)))
+
+        self.on(files, check)
+
+    def test_mounted(self):
+        self.slots(steam_deck(), [])
+        self.slots(linux_pc(), [])
+
+    def test_not_mounted(self):
+        files = steam_deck()
+        files["proc/self/mountinfo"] = "25 1 259:5 / / rw - ext4 /dev/nvme0n1p5 rw\n"
+        self.slots(files, ["mmc0"])
+
+    def test_another_disk_with_a_longer_name(self):
+        files = steam_deck()
+        files["proc/self/mountinfo"] = "25 1 179:9 / / rw - ext4 /dev/mmcblk01p1 rw\n"
+        self.slots(files, ["mmc0"])
+
+    def test_empty_slot_and_built_in_storage(self):
+        files = {**linux_pc(), f"{HOSTS}/mmc0": None, f"{HOSTS}/mmc1/mmc1:0001/type": "MMC\n"}
+        self.slots(files, ["mmc0"])
+
+    def test_unreadable(self):
+        files = {**linux_pc(), f"{HOSTS}/mmc0/mmc0:0001/block": None}
+        self.slots(files, [], [(f"/{HOSTS}/mmc0/mmc0:0001/type", Reason.MISSING)])
+
+
+class ContainerUsageTest(MachineCase):
+    ASKED = "podman system df --format json"
+
+    def usage(self, output, storage=True):
+        """The listing and the commands that were run, with each adapter."""
+        files = steam_deck()
+        if storage:
+            files["home/user/.local/share/containers/storage"] = None
+        host = SimulatedHost(podman=output)
+        found = []
+        self.on(files, lambda platform: found.append(platform.container_usage()), host=host)
+        self.assertEqual(found[0].items, found[1].items)
+        return found[0], host.asked
+
+    def test_by_kind(self):
+        listing, _ = self.usage(podman_usage(images=(12, 3, 6000, 5000), volumes=(1, 1, 30, 0)))
+        self.assertEqual(listing.items, (
+            ContainerUsage("podman", "images", 12, 3, 6000, 5000),
+            ContainerUsage("podman", "containers", 0, 0, 0, 0),
+            ContainerUsage("podman", "volumes", 1, 1, 30, 0),
+        ))
+        self.assertEqual(listing.problems, ())
+
+    def test_not_asked_without_storage(self):
+        """Asking would create it."""
+        listing, asked = self.usage(podman_usage(), storage=False)
+        self.assertEqual((listing.items, listing.problems, asked), ((), (), []))
+
+    def test_failures(self):
+        cases = [
+            (failure(errno.ETIMEDOUT), Reason.FAILED),
+            ("not json", Reason.MALFORMED),
+            ('{"Type": "Images"}', Reason.MALFORMED),
+            ('[{"Type": "Pods", "Total": 1, "Active": 1, "RawSize": 1, "RawReclaimable": 1}]', Reason.MALFORMED),
+            ('[{"Type": "Images"}]', Reason.MALFORMED),
+        ]
+        for output, reason in cases:
+            with self.subTest(output):
+                listing, _ = self.usage(output)
+                self.assertEqual((listing.items, problems(listing)), ((), [(self.ASKED, reason)]))
 
 
 class FailedUnitsTest(MachineCase):
@@ -837,7 +967,7 @@ class LayerTest(MachineCase):
 
 class InterfaceTest(MachineCase):
     def test_reading_changes_nothing(self):
-        for files in (steam_deck(), linux_pc()):
+        for files in (steam_deck(), {**linux_pc(), "home/user": None}):
             root = build(self, files)
             before = snapshot(root)
             platform = detect(root, ENVIRON, deck_host())
@@ -853,6 +983,9 @@ class InterfaceTest(MachineCase):
             platform.mounts()
             platform.temperatures()
             platform.batteries()
+            platform.unmounted_cards()
+            platform.container_usage()
+            platform.folder(platform.home())
             self.assertEqual(snapshot(root), before)
 
     def test_real_machine(self):

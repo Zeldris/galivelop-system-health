@@ -7,10 +7,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
+from gvsh.clock import now
 from gvsh.diagnosis.metrics import Measured
-from gvsh.diagnosis.probes import PROBES, Probe, now, take
+from gvsh.diagnosis.probes import PROBES, Probe, take
 from gvsh.diagnosis.reading import Reading
 from gvsh.diagnosis.rules import Finding, Rule, judge, load_rules
+from gvsh.names import utf8
 from gvsh.platforms import Platform
 
 KIND = "gvsh.report/0"
@@ -39,10 +41,7 @@ def examine(
 
 
 def _text(value: object) -> object:
-    """Bytes that are not UTF-8 come as lone surrogates, which strict JSON readers reject: they become \\xNN."""
-    if isinstance(value, str):
-        return value.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
-    return value
+    return utf8(value) if isinstance(value, str) else value
 
 
 def document(report: Report) -> dict[str, object]:

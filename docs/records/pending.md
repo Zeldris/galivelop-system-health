@@ -19,6 +19,12 @@
   reconocida enseña la línea entera y no solo la orden.
 - (2026-12-29) `gvsh check` sale siempre con 0, también con hallazgos críticos: decidir con la persona qué código da
   antes de que lo use un script.
+- (2026-12-29) `gvsh space` deja sin clasificar el almacén de podman (14,5 GB en la máquina de desarrollo): mezcla
+  imágenes, que se bajan otra vez, con contenedores y volúmenes, que no. Lo que cada parte ocupa lo dice podman aparte.
+- (2026-12-29) `gvsh space` no dice si una zona está en uso ni cuándo se usó: hace falta antes de que un plan
+  proponga borrar algo.
+- (2026-12-29) El test de `gvsh space` en la máquina real solo corre en el CI, porque recorre todos los discos. En la
+  Deck se comprobó a mano el 2026-12-29 con `gvsh space`: 34 s, y las zonas suman 191,6 de los 193,0 GB de `/home`.
 - (2026-12-29) Para SH-10: ningún test cubre el empaquetado (el punto de entrada y que el wheel lleve los JSON de `catalogs`, `locales` y
   `schemas`).
 

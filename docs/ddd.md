@@ -163,8 +163,8 @@ sobreviven.
 | `gvsh games` | Juegos: sitio, disco, Proton y partidas sin copia |
 | `gvsh gear` | Equipo: estado y mejoras posibles |
 
-**Artefactos:** `gvsh.report/0`, `gvsh.plan/0`, `gvsh.receipt/0`, `gvsh.need/0`. Provisionales hasta que un repo los
-consuma.
+**Artefactos:** `gvsh.report/0`, `gvsh.space/0`, `gvsh.plan/0`, `gvsh.receipt/0`, `gvsh.need/0`. Provisionales hasta
+que un repo los consuma.
 
 ## 7. Permisos
 

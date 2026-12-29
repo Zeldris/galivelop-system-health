@@ -13,7 +13,9 @@ from gvsh.platforms.model import (
     Answer,
     Battery,
     Capability,
+    ContainerUsage,
     FailedUnits,
+    Folder,
     Kernel,
     Layer,
     Listing,
@@ -43,6 +45,12 @@ FAILED_UNITS = {
     "system": ("systemctl", "list-units", "--failed", "--output=json", "--no-pager"),
     "user": ("systemctl", "--user", "list-units", "--failed", "--output=json", "--no-pager"),
 }
+# Relative to the home directory. Without it podman has kept nothing, and asking would create it.
+PODMAN_STORAGE = ".local/share/containers/storage"
+PODMAN_USAGE = ("podman", "system", "df", "--format", "json")
+# It adds up every layer: 5.5 s for 14 GB on a Steam Deck (2026-12-29).
+PODMAN_SECONDS = 30
+PODMAN_KINDS = {"Images": "images", "Containers": "containers", "Local Volumes": "volumes"}
 # Read-only images are full by nature.
 IMAGES = ("squashfs", "erofs", "iso9660")
 MEMORY_KEYS = ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree")
@@ -283,6 +291,80 @@ class Linux:
             inodes_available=found.f_favail,
             read_only=bool(found.f_flag & os.ST_RDONLY) if read_only is None else read_only,
         )
+
+    def home(self) -> str:
+        """This user's directory, without symbolic links; raises ReadError."""
+        home = self._environ.get("HOME", "")
+        if not os.path.isabs(home):
+            raise ReadError("HOME", Reason.MISSING)
+        root = os.path.realpath(self._root)
+        real = os.path.realpath(self._path(home))
+        # A link with an absolute target leaves the root of a simulated machine: the name it had is kept.
+        inside = os.path.commonpath((root, real)) == root
+        return os.path.normpath("/" + os.path.relpath(real, root) if inside else home)
+
+    def folder(self, path: str) -> Folder:
+        """What is right in a directory; raises ReadError, also when it is a symbolic link (MISSING)."""
+        return self._access(path, self._host.folder)
+
+    def text(self, path: str) -> str:
+        """A small text file; raises ReadError."""
+        return self._read(path)
+
+    def unmounted_cards(self) -> Listing[str]:
+        """The microSD slots without a mounted card, in it or not; raises ReadError."""
+        sources = [mount.source for mount in self.mounts()]
+        problems: list[ReadError] = []
+        slots = []
+        for slot in self._class_entries(MMC_HOSTS, problems):
+            noted = len(problems)
+            host = f"{MMC_HOSTS}/{slot}"
+            cards = [entry for entry in self._entries(host, problems) if entry.startswith("mmc") and ":" in entry]
+            mounted = []
+            for card in cards:
+                if self._optional(f"{host}/{card}/type", problems, required=True) != "SD":
+                    # Built-in storage or a radio, which are not in a slot.
+                    mounted.append(True)
+                    continue
+                for block in self._entries(f"{host}/{card}/block", problems):
+                    disk = re.compile(rf"/dev/{re.escape(block)}(p\d+)?")
+                    mounted.append(any(disk.fullmatch(source) for source in sources))
+            if len(problems) == noted and not any(mounted):
+                slots.append(slot)
+        return Listing(tuple(slots), tuple(problems))
+
+    def container_usage(self) -> Listing[ContainerUsage]:
+        """What this user's containers take, by kind; empty without podman or if it has kept nothing.
+
+        Docker's storage belongs to root, and asking for it can start its service.
+        """
+        try:
+            storage = f"{self.home()}/{PODMAN_STORAGE}"
+        except ReadError:
+            return Listing(())
+        kept = self._probe(storage, lambda _, info: stat.S_ISDIR(info.st_mode))
+        if kept is not Answer.YES or self._executable("podman") is not Answer.YES:
+            return Listing(())
+        source = " ".join(PODMAN_USAGE)
+        try:
+            output = self._ask(source, lambda: self._host.run(*PODMAN_USAGE, seconds=PODMAN_SECONDS))
+            try:
+                usages = [
+                    ContainerUsage(
+                        engine="podman",
+                        kind=PODMAN_KINDS[entry["Type"]],
+                        count=int(entry["Total"]),
+                        active=int(entry["Active"]),
+                        size=int(entry["RawSize"]),
+                        unused=int(entry["RawReclaimable"]),
+                    )
+                    for entry in json.loads(output)
+                ]
+            except (ValueError, TypeError, KeyError):
+                raise ReadError(source, Reason.MALFORMED) from None
+        except ReadError as error:
+            return Listing((), (error,))
+        return Listing(tuple(usages))
 
     def temperatures(self) -> Listing[Temperature]:
         """The temperature sensors, by chip and number."""

@@ -4,14 +4,15 @@
 que sea lo más útil posible para los repos Galivelop: saber qué frena a cada uno, liberar sitio y memoria, optimizar sus
 cargas e instalar lo que necesitan.
 
-> **Estado:** en desarrollo, versión `0.1`. El [DDD](docs/ddd.md) está aprobado y de `gvsh` está la
-> primera orden, `check`: dice cómo está la máquina, sin cambiar nada.
+> **Estado:** en desarrollo, versión `0.1`. El [DDD](docs/ddd.md) está aprobado y de `gvsh` están las
+> dos primeras órdenes, que no cambian nada: `check` dice cómo está la máquina y `space`, quién ocupa qué.
 
 Desde el clon, con Python 3.10 o posterior y sin instalar nada:
 
 ```bash
 PYTHONPATH=src python3 -m gvsh check          # cómo está la máquina y qué conviene arreglar
 PYTHONPATH=src python3 -m gvsh check --json   # lo mismo para programas, en gvsh.report/0
+PYTHONPATH=src python3 -m gvsh space          # quién ocupa qué en los discos; con --json, en gvsh.space/0
 PYTHONPATH=src python3 -m gvsh --help
 PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .   # los tests
 ```
@@ -21,6 +22,8 @@ El idioma es el de `--lang es|en`; si no, el de `GVSH_LANG`, y si no, el del sis
 - [DDD](docs/ddd.md): qué abarca, qué no y con qué reglas.
 - [Umbrales de las reglas](src/gvsh/catalogs/rules.json) y [esquema del
   informe](src/gvsh/schemas/gvsh.report.0.schema.json).
+- [Zonas conocidas](src/gvsh/catalogs/areas.json) y [esquema del
+  reparto](src/gvsh/schemas/gvsh.space.0.schema.json).
 - [Roadmap](docs/roadmap.md) · [Bitácora](docs/handoff.md) · [Glosario](GLOSSARY.md)
 - [Estado de la máquina, 2026-12-28](docs/records/estado-maquina-2026-12-28.md): las medidas de partida.
 

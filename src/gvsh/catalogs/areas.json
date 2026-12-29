@@ -1,0 +1,83 @@
+{
+  "places": {
+    "{steam}": [
+      "~/.local/share/Steam",
+      "~/.var/app/com.valvesoftware.Steam/.local/share/Steam",
+      "{disk}",
+      "{disk}/SteamLibrary"
+    ]
+  },
+  "areas": [
+    {"paths": ["~", "~/*", "~/.local/*", "~/.local/share/*", "~/.cache/*"]},
+    {"paths": ["{disk}", "{disk}/*", "{disk}/galivelop/*", "/tmp", "/tmp/*", "/var/tmp", "/var/tmp/*", "/opt", "/opt/*"]},
+
+    {
+      "paths": [
+        "~/Desktop", "~/Documents", "~/Downloads", "~/Music", "~/Pictures", "~/Public", "~/Templates", "~/Videos",
+        "~/Escritorio", "~/Documentos", "~/Descargas", "~/Música", "~/Imágenes", "~/Público", "~/Plantillas", "~/Vídeos",
+        "~/.config", "~/.gnupg", "~/.ssh", "~/.local/share/Trash", "{disk}/.Trash-*"
+      ],
+      "owner": {"kind": "person"},
+      "class": "personal"
+    },
+
+    {"paths": ["{disk}/galivelop/galivelop-*"], "owner": {"kind": "repo", "name": "*"}, "class": "output"},
+    {"paths": ["~/.local/share/galivelop-audio"], "owner": {"kind": "repo", "name": "galivelop-music-generator"}, "class": "output"},
+    {"paths": ["~/.local/share/galivelop-audio/models", "~/.local/share/galivelop-audio/models-*"], "owner": {"kind": "repo", "name": "galivelop-music-generator"}, "class": "downloadable"},
+    {"paths": ["~/.local/share/galivelop-code"], "owner": {"kind": "repo", "name": "galivelop-developer"}, "class": "output"},
+    {"paths": ["~/.local/share/galivelop-code/models"], "owner": {"kind": "repo", "name": "galivelop-developer"}, "class": "downloadable"},
+    {"paths": ["~/.local/share/galivelop-voice"], "owner": {"kind": "repo", "name": "galivelop-voice-generator"}, "class": "output"},
+    {"paths": ["~/.local/share/galivelop-voice/models"], "owner": {"kind": "repo", "name": "galivelop-voice-generator"}, "class": "downloadable"},
+    {"paths": ["~/.local/share/gvig", "~/.local/share/gimg"], "owner": {"kind": "repo", "name": "galivelop-image-generator"}, "class": "output"},
+    {"paths": ["~/.local/share/gvig/models"], "owner": {"kind": "repo", "name": "galivelop-image-generator"}, "class": "downloadable"},
+
+    {"paths": ["{steam}/steamapps", "~/.local/share/Steam", "~/.var/app/com.valvesoftware.Steam/.local/share/Steam"], "owner": {"kind": "app", "name": "steam"}},
+    {
+      "paths": [
+        "{steam}/steamapps/common", "{steam}/steamapps/downloading", "{steam}/steamapps/workshop",
+        "{steam}/compatibilitytools.d"
+      ],
+      "owner": {"kind": "app", "name": "steam"},
+      "class": "downloadable"
+    },
+    {"paths": ["~/.local/share/umu"], "owner": {"kind": "app", "name": "umu"}, "class": "downloadable"},
+    {"paths": ["{steam}/steamapps/shadercache", "{steam}/appcache/httpcache"], "owner": {"kind": "app", "name": "steam"}, "class": "regenerable"},
+    {"paths": ["{steam}/steamapps/compatdata", "{steam}/userdata"], "owner": {"kind": "app", "name": "steam"}, "class": "personal"},
+
+    {"paths": ["/var/lib/flatpak", "~/.local/share/flatpak"], "owner": {"kind": "app", "name": "flatpak"}, "class": "downloadable"},
+    {"paths": ["~/.var/app/*"], "owner": {"kind": "app", "name": "*"}, "class": "personal"},
+    {"paths": ["~/.var/app/*/cache"], "owner": {"kind": "app", "name": "*"}, "class": "regenerable"},
+
+    {"paths": ["~/.local/share/containers", "/var/lib/containers"], "owner": {"kind": "app", "name": "podman"}},
+    {"paths": ["~/.local/share/docker", "/var/lib/docker"], "owner": {"kind": "app", "name": "docker"}},
+
+    {"paths": ["~/.ollama"], "owner": {"kind": "app", "name": "ollama"}},
+    {"paths": ["~/.ollama/models"], "owner": {"kind": "app", "name": "ollama"}, "class": "downloadable"},
+    {"paths": ["~/.cache/huggingface"], "owner": {"kind": "app", "name": "huggingface"}, "class": "downloadable"},
+    {"paths": ["~/.claude"], "owner": {"kind": "app", "name": "claude-code"}, "class": "personal"},
+    {"paths": ["~/.local/share/claude/versions"], "owner": {"kind": "app", "name": "claude-code"}, "class": "downloadable"},
+
+    {"paths": ["~/.cargo"], "owner": {"kind": "app", "name": "cargo"}},
+    {"paths": ["~/.cargo/registry", "~/.cargo/git"], "owner": {"kind": "app", "name": "cargo"}, "class": "downloadable"},
+    {"paths": ["~/.rustup"], "owner": {"kind": "app", "name": "rustup"}},
+    {"paths": ["~/.rustup/toolchains"], "owner": {"kind": "app", "name": "rustup"}, "class": "downloadable"},
+    {"paths": ["~/.npm"], "owner": {"kind": "app", "name": "npm"}},
+    {"paths": ["~/.npm/_cacache", "~/.npm-global"], "owner": {"kind": "app", "name": "npm"}, "class": "downloadable"},
+    {"paths": ["~/.nvm"], "owner": {"kind": "app", "name": "nvm"}},
+    {"paths": ["~/.nvm/versions"], "owner": {"kind": "app", "name": "nvm"}, "class": "downloadable"},
+    {"paths": ["~/.local/share/pnpm"], "owner": {"kind": "app", "name": "pnpm"}},
+    {"paths": ["~/.local/share/pnpm/store"], "owner": {"kind": "app", "name": "pnpm"}, "class": "downloadable"},
+    {"paths": ["~/.cache/ms-playwright"], "owner": {"kind": "app", "name": "playwright"}, "class": "downloadable"},
+    {"paths": ["~/.cache/pip"], "owner": {"kind": "app", "name": "pip"}, "class": "downloadable"},
+    {"paths": ["~/.cache/uv", "~/.local/share/uv/python", "~/.local/share/uv/tools"], "owner": {"kind": "app", "name": "uv"}, "class": "downloadable"},
+    {"paths": ["~/.cache/go-build"], "owner": {"kind": "app", "name": "go"}, "class": "regenerable"},
+    {"paths": ["~/.cache/ccache"], "owner": {"kind": "app", "name": "ccache"}, "class": "regenerable"},
+    {"paths": ["~/.cache/sccache"], "owner": {"kind": "app", "name": "sccache"}, "class": "regenerable"},
+
+    {"paths": ["~/.cache/mesa_shader_cache*", "~/.cache/radv_builtin_shaders*"], "owner": {"kind": "app", "name": "mesa"}, "class": "regenerable"},
+    {"paths": ["~/.cache/fontconfig", "~/.cache/thumbnails"], "owner": {"kind": "system"}, "class": "regenerable"},
+
+    {"paths": ["/nix"], "owner": {"kind": "app", "name": "nix"}, "class": "downloadable"},
+    {"paths": ["/var/cache", "/var/cache/pacman", "/var/log", "/var/lib/systemd/coredump"], "owner": {"kind": "system"}}
+  ]
+}

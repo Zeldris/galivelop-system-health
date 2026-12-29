@@ -9,16 +9,17 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-8-zonas`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-7 fusionada (PR #8); SH-8 sin empezar. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
-| **Último punto estable** | la fusión del PR #8 en `version/0.1.0`, con el CI en verde |
-| **Siguiente paso** | empezar SH-8: zonas, dueños, clases y `gvsh space`, incluidos contenedores, Flatpak y microSD. El diseño, en [DDD](ddd.md) |
+| **Fase / tarea** | `0.1` «Ver»: SH-7 fusionada (PR #8); SH-8 programada, con `gvsh space` y sus tests; falta la revisión y el PR. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
+| **Último punto estable** | el commit de `gvsh space`, con el check en verde en local |
+| **Siguiente paso** | revisión de SH-8 (fase 1) con un subagente limpio, sus arreglos y el PR a `version/0.1.0` |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
 
 `version/0.1.0`: el paquete `gvsh` con su ayuda en es/en, los tests y el CI de Python 3.10 a 3.15; la plataforma, con
 los adaptadores `steamos` y `linux`; las sondas y lecturas de `gvsh.diagnosis`; `gvsh check`,
-con las reglas de `catalogs/rules.json` y el informe `gvsh.report/0`.
+con las reglas de `catalogs/rules.json` y el informe `gvsh.report/0`; `gvsh space`, con las zonas de
+`catalogs/areas.json` y el reparto `gvsh.space/0`.
 
 ## Hecho (5 últimas)
 

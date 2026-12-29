@@ -1,13 +1,16 @@
-"""What a machine answers to a call and not in a file: filesystem space, quotas and commands that only read."""
+"""What a machine answers to a call and not in a file: disk space and use, quotas and commands that only read."""
 
 import contextlib
 import ctypes
 import errno
 import os
 import signal
+import stat
 import struct
 import subprocess
 from pathlib import Path
+
+from gvsh.platforms.model import Folder
 
 # quotactl_fd(2), the only quota call that takes a filesystem without a device, such as tmpfs. Linux 5.14.
 SYS_QUOTACTL_FD = 443
@@ -60,14 +63,47 @@ class Host:
         limit = hard or soft
         return (limit * 1024, used) if limit else None
 
-    def run(self, *command: str) -> str:
+    def folder(self, path: Path) -> Folder:
+        """What is right in a directory, by its real path; a symbolic link is not one."""
+        info = os.lstat(path)
+        if not stat.S_ISDIR(info.st_mode):
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
+        size, unread = self.allocated(info), 0
+        folders, files, links = [], [], []
+        with os.scandir(path) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        folders.append(entry.name)
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    # Deleted since it was listed.
+                    continue
+                except OSError:
+                    unread += 1
+                    continue
+                if stat.S_ISREG(info.st_mode):
+                    files.append(entry.name)
+                if info.st_nlink > 1:
+                    links.append(((info.st_dev, info.st_ino), self.allocated(info)))
+                else:
+                    size += self.allocated(info)
+        return Folder(size, tuple(folders), tuple(files), tuple(links), unread)
+
+    @staticmethod
+    def allocated(info: os.stat_result) -> int:
+        """The bytes a file takes on the disk, which are not its length."""
+        return info.st_blocks * 512
+
+    def run(self, *command: str, seconds: int = COMMAND_SECONDS) -> str:
         """The output of a command that changes nothing; failing or taking too long is an OSError too."""
         # In a session of its own, so that its own children can be killed with it.
         with subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
         ) as process:
             try:
-                output, _ = process.communicate(timeout=COMMAND_SECONDS)
+                output, _ = process.communicate(timeout=seconds)
             except BaseException as error:
                 # ProcessLookupError: all of them are gone already.
                 with contextlib.suppress(ProcessLookupError):

@@ -172,6 +172,38 @@ class FailedUnits:
     source: str
 
 
+@dataclass(frozen=True)
+class Folder:
+    """One directory, without what its subdirectories hold.
+
+    `size` is what the directory and its files take on the disk, in bytes. A file with several names is not in it
+    but in `links`, as (what identifies the file, its bytes), so that it can be counted once. `files` are the names
+    of the regular ones, and `folders` those of the directories; symbolic links are in neither. `unread` counts the
+    entries that could not be asked.
+    """
+
+    size: int
+    folders: tuple[str, ...]
+    files: tuple[str, ...]
+    links: tuple[tuple[tuple[int, int], int], ...]
+    unread: int = 0
+
+
+@dataclass(frozen=True)
+class ContainerUsage:
+    """What a container engine keeps of one kind: "images", "containers" or "volumes".
+
+    `active` of the `count` are in use; `unused` is the part of `size` that no container, or no running one, needs.
+    """
+
+    engine: str
+    kind: str
+    count: int
+    active: int
+    size: int
+    unused: int
+
+
 class Platform(Protocol):
     """A machine. Each call reads it again; nothing is written or sent, and only commands that read are launched."""
 
@@ -207,6 +239,21 @@ class Platform(Protocol):
 
     def temporary_quota(self) -> Quota | None:
         """This user's quota where temporary files go, None without one; raises ReadError."""
+
+    def home(self) -> str:
+        """This user's directory, without symbolic links; raises ReadError."""
+
+    def folder(self, path: str) -> Folder:
+        """What is right in a directory; raises ReadError, also when it is a symbolic link (MISSING)."""
+
+    def text(self, path: str) -> str:
+        """A small text file; raises ReadError."""
+
+    def unmounted_cards(self) -> Listing[str]:
+        """The microSD slots without a mounted card, in it or not; raises ReadError."""
+
+    def container_usage(self) -> Listing[ContainerUsage]:
+        """What this user's containers take, by kind; empty without an engine that has kept anything."""
 
     def temperatures(self) -> Listing[Temperature]:
         """The temperature sensors, by chip and number."""
