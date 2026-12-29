@@ -1,0 +1,13 @@
+{
+  "read": "2026-12-29",
+  "note": "Provisional until the first real measures.",
+  "thresholds": {
+    "memory_free_percent": 5,
+    "room_free_percent": 5,
+    "temperature_margin_celsius": 5,
+    "memory_stalled_percent": 10,
+    "io_stalled_percent": 20,
+    "cpu_stalled_percent": 25,
+    "gpu_mean_percent": 80
+  }
+}

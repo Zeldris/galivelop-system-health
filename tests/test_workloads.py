@@ -1,0 +1,331 @@
+"""The catalog of heavy tasks and the judgement of what limits a run, over made-up figures."""
+
+import json
+import re
+import unittest
+from importlib import resources
+
+from gvsh.needs import load_catalog as load_needs
+from gvsh.workloads import (
+    Bottleneck,
+    Brake,
+    Figure,
+    Heat,
+    NoWorkload,
+    Room,
+    Run,
+    Thresholds,
+    Unjudged,
+    baseline,
+    judge,
+    load_catalog,
+    load_thresholds,
+    parse_catalog,
+    parse_thresholds,
+)
+
+THRESHOLDS = Thresholds(5, 5, 5, 10, 20, 25, 80)
+
+
+def run(**given):
+    """A run of 100 s with every figure read and none that stands out."""
+    figures = dict(
+        repo="a",
+        start="2000-01-01T00:00:00+00:00",
+        seconds=100.0,
+        exit_code=0,
+        timed_out=False,
+        alone=True,
+        fresh=True,
+        memory_total=1000,
+        memory_least=500,
+        disks={"/home": Room(1000, 500)},
+        tmp=Room(1000, 500),
+        stalled={"memory": 0, "io": 0, "cpu": 0},
+        gpus={"card0": 0},
+        temperatures={"cpu": Heat(50, 100)},
+    )
+    figures.update(given)
+    return Run(**figures)
+
+
+def stalled(**percents):
+    """Of a run of 100 s: a percent is a second, a million microseconds."""
+    return {name: int(percents.get(name, 0) * 1_000_000) for name in ("memory", "io", "cpu")}
+
+
+def brakes(**given):
+    return [(b.bottleneck, b.figure, b.value) for b in judge(run(**given), THRESHOLDS).brakes]
+
+
+def unjudged(**given):
+    return list(judge(run(**given), THRESHOLDS).unjudged)
+
+
+def entry(**workload):
+    """A catalog of one repo, with a sound workload changed by `workload`; None removes a key."""
+    sound = {"command": ["make", "{out}"], "turn": ["cpu"]}
+    sound.update(workload)
+    sound = {key: value for key, value in sound.items() if value is not None}
+    return {"repos": [{"repo": "a", "read": "2000-01-01", "workload": sound}]}
+
+
+class CatalogTest(unittest.TestCase):
+    def test_the_repos_are_those_of_the_needs(self):
+        self.assertEqual(
+            [repo.name for repo in load_catalog().repos], [repo.name for repo in load_needs().repos]
+        )
+
+    def test_each_has_a_workload_or_a_reason(self):
+        repos = {repo.name: repo for repo in load_catalog().repos}
+        for repo in repos.values():
+            self.assertNotEqual(repo.workload is None, repo.none is None, repo.name)
+        none = {name: repo.none for name, repo in repos.items() if repo.none}
+        planned = {name for name, why in none.items() if why is NoWorkload.PLANNED}
+        self.assertEqual(planned, {"galivelop-beta-tester", "galivelop-model-creator"})
+        self.assertEqual(
+            set(none) - planned,
+            {
+                f"galivelop-{name}"
+                for name in ("artifacts", "forge", "models", "runtime", "watch", "system-health")
+            },
+        )
+
+    def test_placeholders_and_values_match(self):
+        for repo in load_catalog().repos:
+            work = repo.workload
+            if work is None:
+                continue
+            texts = [*work.command, *sum(work.before, ()), *work.environment.values(), *work.changes]
+            used = set(re.findall(r"\{(\w+)\}", " ".join(texts)))
+            self.assertEqual(used - {"out"}, set(work.values), repo.name)
+            self.assertNotEqual(bool(work.turn), bool(work.own_turn), repo.name)
+
+    def test_who_takes_the_turn(self):
+        work = {repo.name: repo.workload for repo in load_catalog().repos if repo.workload}
+        wrapped = {name: w.turn for name, w in work.items() if w.turn}
+        self.assertEqual(wrapped["galivelop-developer"], ("gpu",))
+        self.assertEqual(wrapped["galivelop-ade"], ("cpu",))
+        self.assertEqual(work["galivelop-image-generator"].own_turn, ("gpu", "cpu"))
+        self.assertEqual(work["galivelop-voice-generator"].own_turn, ("gpu",))
+
+    def test_the_image_is_submitted_before_and_without_a_service(self):
+        work = {repo.name: repo.workload for repo in load_catalog().repos}["galivelop-image-generator"]
+        self.assertEqual(work.before[0][3:5], ("order", "submit"))
+        self.assertEqual(dict(work.environment), {"GVIG_AUTOSTART": "0"})
+
+    def test_a_sound_entry_is_accepted(self):
+        parse_catalog(entry(values=["x"], changes=["~/a/{x}", "b"], before=[["c"]], fresh=True))
+
+    def test_malformed_entries_are_rejected_with_their_reason(self):
+        cases = [
+            (None, "catalog: not an object"),
+            ({}, "catalog: repos is missing"),
+            ({"repos": {}}, "repos: not a list"),
+            ({"repos": [1]}, "repo: not an object"),
+            ({"repos": [{"repo": "a"}]}, "repo: read is missing"),
+            ({"repos": [{"repo": "", "read": "2000-01-01"}]}, "repo: not a non-empty text"),
+            ({"repos": [{"repo": "a", "read": "yesterday", "none": "planned"}]}, "a: read: not a date"),
+            ({"repos": [{"repo": "a", "read": "2000-01-01"}]}, "exactly one of workload and none"),
+            ({"repos": [{**entry()["repos"][0], "none": "planned"}]}, "exactly one of workload and none"),
+            ({"repos": [{"repo": "a", "read": "2000-01-01", "none": "few"}]}, "unknown reason few"),
+            ({"repos": entry()["repos"] * 2}, "a: repeated repo"),
+            (entry(command=None), "command is missing"),
+            (entry(extra=1), "unknown key extra"),
+            (entry(command="make {out}"), "command: not a list"),
+            (entry(command=[]), "command: empty command"),
+            (entry(command=[""]), "command: not a non-empty text"),
+            (entry(before={}), "before: not a list"),
+            (entry(before=[[]]), "before: empty command"),
+            (entry(environment=[]), "environment: not an object"),
+            (entry(environment={"A": 1}), "environment: not a non-empty text"),
+            (entry(turn=None), "exactly one of turn and own_turn"),
+            (entry(own_turn=["gpu"]), "exactly one of turn and own_turn"),
+            (entry(turn=["disk"]), "unknown turn"),
+            (entry(turn=["cpu", "cpu"]), "repeated turn"),
+            (entry(values=["X"]), "bad name X"),
+            (entry(values=["out"]), "bad name out"),
+            (entry(command=["{x}"], values=["x", "x"]), "repeated name"),
+            (entry(command=["{x}"]), "{x} is not in values"),
+            (entry(environment={"A": "{x}"}), "{x} is not in values"),
+            (entry(before=[["{x}"]]), "{x} is not in values"),
+            (entry(values=["x"]), "value x is not used"),
+            (entry(command=["{X}"]), "stray brace"),
+            (entry(command=["a}"]), "stray brace"),
+            (entry(changes=["/etc/a"]), "not of the repo nor under ~"),
+            (entry(changes=["a/../../b"]), "not of the repo nor under ~"),
+            (entry(changes=["~other/a"]), "not of the repo nor under ~"),
+            (entry(fresh="yes"), "fresh: not true or false"),
+            (entry(command=["make"], fresh=True), "fresh without {out}"),
+        ]
+        for data, reason in cases:
+            with self.subTest(reason=reason, data=data):
+                with self.assertRaisesRegex(ValueError, re.escape(reason)):
+                    parse_catalog(data)
+
+
+class BaselineTest(unittest.TestCase):
+    def test_what_makes_a_run_valid(self):
+        self.assertTrue(run().valid)
+        for given in ({"exit_code": 1}, {"exit_code": -9}, {"timed_out": True}, {"alone": False}, {"alone": None}):
+            with self.subTest(**given):
+                self.assertFalse(run(**given).valid)
+
+    def test_the_first_valid_one(self):
+        first, second = run(seconds=1), run(seconds=2)
+        self.assertIs(baseline([run(exit_code=1), first, second]), first)
+        self.assertIsNone(baseline([run(alone=None)]))
+        self.assertIsNone(baseline([]))
+
+
+class ThresholdsTest(unittest.TestCase):
+    def test_those_of_the_catalog(self):
+        self.assertEqual(load_thresholds(), THRESHOLDS)
+        path = resources.files("gvsh") / "catalogs" / "brakes.json"
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["read"], "2026-12-29")
+
+    def test_malformed_ones_are_rejected_with_their_reason(self):
+        sound = THRESHOLDS._asdict()
+        cases = [
+            ([], "not an object"),
+            ({}, "memory_free_percent is missing"),
+            ({**sound, "other": 1}, "unknown key other"),
+            ({**sound, "io_stalled_percent": "20"}, "not a positive number"),
+            ({**sound, "io_stalled_percent": True}, "not a positive number"),
+            ({**sound, "io_stalled_percent": 0}, "not a positive number"),
+            ({**sound, "io_stalled_percent": float("nan")}, "not a positive number"),
+            ({**sound, "io_stalled_percent": 101}, "over 100 percent"),
+        ]
+        for data, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(ValueError, reason):
+                    parse_thresholds(data)
+
+
+class JudgeTest(unittest.TestCase):
+    def test_nothing_stands_out(self):
+        self.assertEqual(judge(run(), THRESHOLDS), ((), ()))
+
+    def test_missing_program(self):
+        self.assertEqual(brakes(exit_code=127), [(Bottleneck.TOOL, Figure.EXIT, 127)])
+        self.assertEqual(brakes(exit_code=126), [])
+        self.assertEqual(brakes(exit_code=128), [])
+
+    def test_free_room_is_judged_under_its_threshold(self):
+        cases = [
+            (Bottleneck.MEMORY, lambda free: {"memory_least": free}),
+            (Bottleneck.TMP, lambda free: {"tmp": Room(1000, free)}),
+            (Bottleneck.DISK, lambda free: {"disks": {"/home": Room(1000, free)}}),
+        ]
+        for bottleneck, given in cases:
+            with self.subTest(bottleneck=bottleneck):
+                self.assertEqual(brakes(**given(49)), [(bottleneck, Figure.FREE, 4.9)])
+                self.assertEqual(brakes(**given(50)), [])
+                self.assertEqual(brakes(**given(51)), [])
+                self.assertEqual(brakes(**given(0)), [(bottleneck, Figure.FREE, 0)])
+
+    def test_margin_to_a_limit_is_judged_within_it(self):
+        def margin(left):
+            return brakes(temperatures={"cpu": Heat(100 - left, 100)})
+
+        self.assertEqual(margin(4), [(Bottleneck.TEMPERATURE, Figure.MARGIN, 4)])
+        self.assertEqual(margin(5), [(Bottleneck.TEMPERATURE, Figure.MARGIN, 5)])
+        self.assertEqual(margin(6), [])
+
+    def test_shares_are_judged_on_reaching_them(self):
+        cases = [("memory", Bottleneck.MEMORY, 10), ("io", Bottleneck.DISK, 20), ("cpu", Bottleneck.CPU, 25)]
+        for name, bottleneck, threshold in cases:
+            with self.subTest(name=name):
+                self.assertEqual(brakes(stalled=stalled(**{name: threshold - 1})), [])
+                for percent in (threshold, threshold + 1):
+                    self.assertEqual(
+                        brakes(stalled=stalled(**{name: percent})), [(bottleneck, Figure.STALLED, percent)]
+                    )
+        self.assertEqual(brakes(gpus={"card0": 79}), [])
+        self.assertEqual(brakes(gpus={"card0": 80}), [(Bottleneck.GPU, Figure.BUSY, 80)])
+        self.assertEqual(brakes(gpus={"card0": 81}), [(Bottleneck.GPU, Figure.BUSY, 81)])
+
+    def test_the_proof_has_its_threshold_and_subject(self):
+        (found,) = judge(run(gpus={"card0": 10, "card1": 90}), THRESHOLDS).brakes
+        self.assertEqual(found, Brake(Bottleneck.GPU, Figure.BUSY, 90, 80, "card1"))
+
+    def test_the_worst_subject_once(self):
+        found = judge(
+            run(
+                disks={"/a": Room(100, 4), "/b": Room(100, 1), "/c": Room(100, 50)},
+                temperatures={"x": Heat(96, 100), "y": Heat(99, 100)},
+            ),
+            THRESHOLDS,
+        ).brakes
+        self.assertEqual([(b.subject, b.value) for b in found], [("/b", 1), ("y", 1)])
+
+    def test_what_ran_out_goes_first_and_in_its_order(self):
+        found = brakes(
+            exit_code=127,
+            memory_least=0,
+            tmp=Room(1000, 0),
+            disks={"/home": Room(1000, 0)},
+            temperatures={"cpu": Heat(100, 100)},
+            gpus={"card0": 100},
+        )
+        self.assertEqual(
+            [bottleneck for bottleneck, _, _ in found],
+            [
+                Bottleneck.TOOL,
+                Bottleneck.MEMORY,
+                Bottleneck.TMP,
+                Bottleneck.DISK,
+                Bottleneck.TEMPERATURE,
+                Bottleneck.GPU,
+            ],
+        )
+
+    def test_shares_go_by_how_far_over_their_own_threshold(self):
+        # 3, 2, 1.5 and 1.2 times each threshold.
+        found = brakes(stalled=stalled(memory=15, io=24, cpu=75), gpus={"card0": 160})
+        self.assertEqual(
+            [bottleneck for bottleneck, _, _ in found],
+            [Bottleneck.CPU, Bottleneck.GPU, Bottleneck.MEMORY, Bottleneck.DISK],
+        )
+
+    def test_a_bottleneck_once_with_what_ran_out(self):
+        found = brakes(memory_least=0, stalled=stalled(memory=90, cpu=30))
+        self.assertEqual(found, [(Bottleneck.MEMORY, Figure.FREE, 0), (Bottleneck.CPU, Figure.STALLED, 30)])
+
+    def test_what_is_missing_is_not_judged(self):
+        cases = [
+            ({"memory_total": None}, Unjudged(Bottleneck.MEMORY, Figure.FREE)),
+            ({"memory_least": None}, Unjudged(Bottleneck.MEMORY, Figure.FREE)),
+            ({"memory_total": 0}, Unjudged(Bottleneck.MEMORY, Figure.FREE)),
+            ({"tmp": None}, Unjudged(Bottleneck.TMP, Figure.FREE)),
+            ({"disks": {}}, Unjudged(Bottleneck.DISK, Figure.FREE)),
+            ({"disks": {"/a": Room(0, 0)}}, Unjudged(Bottleneck.DISK, Figure.FREE, "/a")),
+            ({"temperatures": {}}, Unjudged(Bottleneck.TEMPERATURE, Figure.MARGIN)),
+            ({"temperatures": {"x": Heat(200)}}, Unjudged(Bottleneck.TEMPERATURE, Figure.MARGIN, "x")),
+            ({"temperatures": {"x": Heat(200, 0)}}, Unjudged(Bottleneck.TEMPERATURE, Figure.MARGIN, "x")),
+            ({"stalled": {"io": 0, "cpu": 0}}, Unjudged(Bottleneck.MEMORY, Figure.STALLED)),
+            ({"stalled": {"memory": 0, "cpu": 0}}, Unjudged(Bottleneck.DISK, Figure.STALLED)),
+            ({"stalled": {"memory": 0, "io": 0}}, Unjudged(Bottleneck.CPU, Figure.STALLED)),
+            ({"gpus": {}}, Unjudged(Bottleneck.GPU, Figure.BUSY)),
+        ]
+        for given, missing in cases:
+            with self.subTest(**given):
+                self.assertEqual(brakes(**given), [])
+                self.assertEqual(unjudged(**given), [missing])
+
+    def test_a_run_of_no_length_has_no_shares(self):
+        found = judge(run(seconds=0, stalled=stalled(cpu=50), gpus={"card0": 90}), THRESHOLDS)
+        self.assertEqual([b.bottleneck for b in found.brakes], [Bottleneck.GPU])
+        self.assertEqual(
+            list(found.unjudged),
+            [Unjudged(b, Figure.STALLED) for b in (Bottleneck.MEMORY, Bottleneck.DISK, Bottleneck.CPU)],
+        )
+
+    def test_a_run_with_nothing_read(self):
+        found = judge(Run("a", "2000-01-01T00:00:00+00:00", 1.0, 0, False, None, False), THRESHOLDS)
+        self.assertEqual(found.brakes, ())
+        self.assertEqual({u.bottleneck for u in found.unjudged}, set(Bottleneck) - {Bottleneck.TOOL})
+
+
+if __name__ == "__main__":
+    unittest.main()
