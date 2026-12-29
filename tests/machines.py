@@ -1,0 +1,130 @@
+"""Simulated machines: trees of /etc, /proc, /sys and the rest under a temporary root.
+
+Every value is made up. A machine is a dict of relative path -> text; None is a directory and Executable a program.
+"""
+
+import tempfile
+import unittest
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+from gvsh.platforms import Platform
+from gvsh.platforms.linux import Linux
+from gvsh.platforms.steamos import SteamOS
+
+ADAPTERS = (Linux, SteamOS)
+ENVIRON = {"PATH": "/usr/bin", "HOME": "/home/user"}
+
+
+class Executable(str):
+    """The content of a file that can be run."""
+
+
+PROGRAM = Executable("#!/bin/sh\n")
+
+
+def build(case: unittest.TestCase, files: Mapping[str, str | None]) -> Path:
+    """The root of a machine made of `files`, removed when `case` ends."""
+    directory = tempfile.TemporaryDirectory()
+    case.addCleanup(directory.cleanup)
+    root = Path(directory.name)
+    for name, content in files.items():
+        path = root / name
+        if content is None:
+            path.mkdir(parents=True, exist_ok=True)
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content.encode("utf-8", "surrogateescape"))
+        path.chmod(0o755 if isinstance(content, Executable) else 0o644)
+    return root
+
+
+def each_adapter(
+    case: unittest.TestCase,
+    files: Mapping[str, str | None],
+    check: Callable[[Platform], None],
+    environ: Mapping[str, str] = ENVIRON,
+) -> None:
+    """Run `check` with every adapter over the same machine, each as a subtest of `case`."""
+    root = build(case, files)
+    for adapter in ADAPTERS:
+        with case.subTest(adapter=adapter.name):
+            check(adapter(root, environ))
+
+
+def meminfo(total: int, available: int, swap_total: int, swap_free: int) -> str:
+    """/proc/meminfo, sizes in kB."""
+    values = {
+        "MemTotal": total,
+        "MemFree": available // 2,
+        "MemAvailable": available,
+        "SwapTotal": swap_total,
+        "SwapFree": swap_free,
+    }
+    return "".join(f"{key + ':':<16}{value:>8} kB\n" for key, value in values.items()) + "HugePages_Total:       0\n"
+
+
+def steam_deck() -> dict[str, str | None]:
+    """A Steam Deck: own battery and a controller's, several chips, zram swap, autofs, a bind mount and an SD card."""
+    supplies = "sys/class/power_supply"
+    hwmon = "sys/class/hwmon"
+    return {
+        "etc/os-release": (
+            'NAME="SteamOS"\nPRETTY_NAME="SteamOS"\nVERSION_CODENAME=holo\nID=steamos\nID_LIKE=arch\n'
+            "VARIANT_ID=steamdeck\nVERSION_ID=3.0\nBUILD_ID=20000101.1\n"
+        ),
+        "proc/sys/kernel/osrelease": "6.0.0-valve1-neptune\n",
+        "proc/meminfo": meminfo(15000000, 9000000, 7500000, 7000000),
+        "proc/self/mountinfo": (
+            "25 1 259:5 / / ro,relatime shared:1 - btrfs /dev/nvme0n1p5 rw,subvol=/\n"
+            "40 25 259:8 / /home rw,relatime shared:2 - ext4 /dev/nvme0n1p8 rw\n"
+            "41 25 0:40 / /proc/sys/fs/binfmt_misc rw,relatime shared:3 - autofs systemd-1 rw,fd=30\n"
+            "42 25 259:8 /.steamos/offload/opt /opt rw,relatime shared:2 - ext4 /dev/nvme0n1p8 rw\n"
+            "43 25 179:1 / /run/media/user/card rw,nosuid,nodev shared:4 - ext4 /dev/mmcblk0p1 rw\n"
+        ),
+        f"{hwmon}/hwmon0/name": "acpitz\n",
+        f"{hwmon}/hwmon0/temp1_input": "45000\n",
+        f"{hwmon}/hwmon0/temp1_crit": "105000\n",
+        f"{hwmon}/hwmon1/name": "nvme\n",
+        f"{hwmon}/hwmon1/temp1_input": "38850\n",
+        f"{hwmon}/hwmon1/temp1_label": "Composite\n",
+        f"{hwmon}/hwmon1/temp1_crit": "84850\n",
+        f"{hwmon}/hwmon2/name": "amdgpu\n",
+        f"{hwmon}/hwmon2/temp1_input": "50000\n",
+        f"{hwmon}/hwmon2/temp1_label": "edge\n",
+        f"{supplies}/ACAD/type": "Mains\n",
+        f"{supplies}/ACAD/online": "1\n",
+        f"{supplies}/BAT1/type": "Battery\n",
+        f"{supplies}/BAT1/status": "Discharging\n",
+        f"{supplies}/BAT1/capacity": "80\n",
+        f"{supplies}/BAT1/charge_full": "4500000\n",
+        f"{supplies}/BAT1/charge_full_design": "5000000\n",
+        f"{supplies}/controller_battery/type": "Battery\n",
+        f"{supplies}/controller_battery/scope": "Device\n",
+        f"{supplies}/controller_battery/status": "Full\n",
+        f"{supplies}/controller_battery/capacity": "100\n",
+        "sys/class/mmc_host/mmc0/mmc0:0001/type": "SD\n",
+        "run/systemd/system": None,
+        "usr/bin/steamosctl": PROGRAM,
+        "usr/bin/steam": PROGRAM,
+        "usr/bin/flatpak": PROGRAM,
+        "usr/bin/podman": PROGRAM,
+        "usr/bin/distrobox": PROGRAM,
+        "home/user/.local/share/Steam": None,
+    }
+
+
+def linux_pc() -> dict[str, str | None]:
+    """A desktop: no battery, microSD, Steam, Flatpak or swap; a board chip without labels or limits."""
+    hwmon = "sys/class/hwmon"
+    return {
+        "usr/lib/os-release": '# A rolling distribution\n\nNAME="Example Linux"\nID=example\n',
+        "proc/sys/kernel/osrelease": "6.1.0-example\n",
+        "proc/meminfo": meminfo(32000000, 24000000, 0, 0),
+        "proc/self/mountinfo": "20 1 8:2 / / rw,relatime - ext4 /dev/sda2 rw\n",
+        f"{hwmon}/hwmon0/name": "nct6775\n",
+        f"{hwmon}/hwmon0/temp1_input": "33000\n",
+        "sys/class/power_supply": None,
+        "run/systemd/system": None,
+        "usr/bin/docker": PROGRAM,
+    }
