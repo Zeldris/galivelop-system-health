@@ -4,6 +4,12 @@ import errno
 import json
 import os
 import re
+import select
+import signal
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from importlib import resources
@@ -12,7 +18,7 @@ from unittest import mock
 from gvsh.areas import KIND, Area, AreaClass, Owner, OwnerKind, document, survey
 from gvsh.areas import walk as walk_module
 from gvsh.areas.catalog import Pattern, Patterns, load_patterns
-from gvsh.platforms import Reason
+from gvsh.platforms import Folder, Reason
 from gvsh.space import render
 from gvsh.texts import SUPPORTED, Texts
 from tests.machines import ENVIRON, deck_host, each_adapter, failure, linux_pc, pc_host, podman_usage, steam_deck
@@ -130,7 +136,7 @@ class SurveyTest(SurveyCase):
                 "/home/user/.cache/pip": (app("pip"), DOWNLOADABLE, 5),
                 "/home/user/.cache/strange": (None, None, 3),
                 "/home/user/.var/app/org.example.App": (app("org.example.App"), PERSONAL, 1),
-                "/home/user/.var/app/org.example.App/cache": (app("org.example.App"), REGENERABLE, 2),
+                "/home/user/.var/app/org.example.App/cache": (app("org.example.App"), None, 2),
                 "/home/user/Documents": (PERSON, PERSONAL, 4),
                 "/home/user/.local/share/Steam/steamapps/common": (app("steam"), DOWNLOADABLE, 6),
                 "/home/user/.local/share/Steam": (app("steam"), None, 1),
@@ -152,6 +158,7 @@ class SurveyTest(SurveyCase):
                 f"{work}/node_modules/x/node_modules/y/a": "1",
                 f"{work}/other/node_modules/a": "1",
                 f"{work}/target/CACHEDIR.TAG": SIGNED,
+                f"{work}/target/.rustc_info.json": "",
                 f"{work}/target/debug/a": "12",
                 f"{work}/unsigned/CACHEDIR.TAG": "no",
                 f"{work}/env/pyvenv.cfg": "1",
@@ -180,10 +187,21 @@ class SurveyTest(SurveyCase):
             f"{there}/lost/.git": "gitdir: /not-there/.git/worktrees/lost\n",
             f"{there}/broken/.git": "nothing",
             f"{there}/dot/.git/config": origin("/srv/repos/."),
+            f"{there}/server/.git/config": origin("https://user:password@example.com"),
+            f"{there}/port/.git/config": origin("https://example.com:8080/"),
+            f"{there}/query/.git/config": origin("https://example.com/a/asked.git?private_token=password"),
+            f"{there}/mail/.git/config": origin("https://example.com/a/mailed/?user=a@b&token=password"),
+            f"{there}/fragment/.git/config": origin("https://example.com/a/marked#password"),
+            f"{there}/near/.git": "gitdir: ../main/.git/worktrees/near\n",
+            f"{there}/bare/.git": "gitdir: /home/user/Desktop/store.git/worktrees/bare\n",
+            f"{there}/store.git/config": origin("https://example.com/someone/stored"),
+            f"{there}/unnamed/.git": "gitdir: ../plain.git/worktrees/unnamed\n",
         }
         names = {
             "main": "tool", "tree": "tool", "local": "local", "path": "thing",
             "fork": "fork", "userinfo": "hidden", "lost": "not-there", "broken": "broken", "dot": "dot",
+            "server": "server", "port": "port", "query": "asked", "mail": "mailed", "fragment": "marked",
+            "near": "tool", "bare": "stored", "unnamed": "plain",
         }
 
         def check(found):
@@ -193,6 +211,148 @@ class SurveyTest(SurveyCase):
             self.assertNotIn("password", json.dumps(document(found)))
 
         self.on({**steam_deck(), **files}, check)
+
+    def test_an_environment_with_anything_else_is_work(self):
+        work = "home/user/Desktop/work"
+        self.deck(
+            {
+                f"{work}/.git/config": "1",
+                f"{work}/api/pyvenv.cfg": "1",
+                f"{work}/api/bin/python": "1",
+                f"{work}/api/main.py": "12345",
+                f"{work}/edited/pyvenv.cfg": "1",
+                f"{work}/edited/CACHEDIR.TAG": SIGNED,
+                f"{work}/edited/src/a": "1",
+                f"{work}/clean/pyvenv.cfg": "1",
+                f"{work}/clean/.gitignore": "*",
+                f"{work}/clean/lib/a": "1",
+                "run/media/user/card/galivelop/galivelop-x/.git/config": "1",
+                "run/media/user/card/galivelop/galivelop-x/pyvenv.cfg": "1",
+                "run/media/user/card/galivelop/galivelop-x/lib/a": "1",
+            },
+            {
+                f"/{work}": (repo("work"), OUTPUT, 1 + 7 + 2 + len(SIGNED)),
+                f"/{work}/api": None,
+                f"/{work}/edited": None,
+                f"/{work}/clean": (repo("work"), DOWNLOADABLE, 3),
+                f"{CARD}/galivelop/galivelop-x": (repo("galivelop-x"), OUTPUT, 3),
+            },
+        )
+
+    def test_a_repo_inside_what_can_be_made_again_is_work(self):
+        work = "home/user/Desktop/work"
+        config = origin("https://example.com/someone/lib")
+        self.deck(
+            {
+                f"{work}/.git/config": "1",
+                f"{work}/package.json": "",
+                f"{work}/node_modules/x/.git/config": config,
+                f"{work}/node_modules/x/a": "12",
+                f"{work}/env/pyvenv.cfg": "1",
+                f"{work}/env/lib/x/.git/config": config,
+                f"{work}/target/CACHEDIR.TAG": SIGNED,
+                f"{work}/target/.rustc_info.json": "",
+                f"{work}/target/tree/.git": "1",
+                f"{work}/target/tree/a": "123",
+                f"{work}/target/tree/CACHEDIR.TAG": SIGNED,
+                "home/user/.local/share/galivelop-voice/models/x/.git/config": config,
+            },
+            {
+                f"/{work}/node_modules/x": (repo("lib"), OUTPUT, len(config) + 2),
+                f"/{work}/env": (repo("work"), DOWNLOADABLE, 1),
+                f"/{work}/env/lib/x": (repo("lib"), OUTPUT, len(config)),
+                f"/{work}/target": (repo("work"), REGENERABLE, len(SIGNED)),
+                f"/{work}/target/tree": (repo("work"), OUTPUT, 4 + len(SIGNED)),
+                "/home/user/.local/share/galivelop-voice/models/x": (repo("lib"), OUTPUT, len(config)),
+            },
+        )
+
+    def test_a_tagged_cache_comes_back_by_itself_only_if_it_is_known(self):
+        work = "home/user/Desktop/work"
+        made = "run/media/user/card/galivelop/galivelop-y"
+        self.deck(
+            {
+                f"{work}/.git/config": "1",
+                f"{work}/hub/CACHEDIR.TAG": SIGNED,
+                f"{work}/hub/model/a": "123",
+                f"{work}/.pytest_cache/CACHEDIR.TAG": SIGNED,
+                f"{work}/.mypy_cache/CACHEDIR.TAG": SIGNED,
+                f"{work}/.ruff_cache/CACHEDIR.TAG": SIGNED,
+                f"{work}/part/.git": "1",
+                f"{work}/part/CACHEDIR.TAG": SIGNED,
+                f"{work}/part/.rustc_info.json": "",
+                f"{made}/CACHEDIR.TAG": SIGNED,
+                f"{made}/.rustc_info.json": "",
+                f"{made}/out/a": "12",
+            },
+            {
+                f"/{work}": (repo("work"), OUTPUT, 2 + len(SIGNED)),
+                f"/{work}/hub": (repo("work"), None, len(SIGNED) + 3),
+                f"/{work}/.pytest_cache": (repo("work"), REGENERABLE, len(SIGNED)),
+                f"/{work}/.mypy_cache": (repo("work"), REGENERABLE, len(SIGNED)),
+                f"/{work}/.ruff_cache": (repo("work"), REGENERABLE, len(SIGNED)),
+                f"/{work}/part": None,
+                f"/{made}": (repo("galivelop-y"), OUTPUT, len(SIGNED) + 2),
+            },
+        )
+
+    def test_a_repo_inside_another(self):
+        work = "home/user/Desktop/work"
+        config = origin("https://example.com/someone/tool")
+        self.deck(
+            {
+                f"{work}/.git/config": "1",
+                f"{work}/own/.git/config": config,
+                f"{work}/own/a": "123",
+                f"{work}/part/.git": "gitdir: ../.git/modules/part\n",
+                "run/media/user/card/galivelop/galivelop-x/.git/config": config,
+            },
+            {
+                f"/{work}/own": (repo("tool"), OUTPUT, len(config) + 3),
+                f"/{work}/part": None,
+                # The catalog knows its name.
+                f"{CARD}/galivelop/galivelop-x": (repo("galivelop-x"), OUTPUT, len(config)),
+            },
+        )
+
+    def test_apps_that_mix_what_comes_back_and_what_does_not(self):
+        caches = "home/user/.var/app/org.x/cache"
+        files, expected = {}, {}
+        for base in ("var/lib/flatpak", "home/user/.local/share/flatpak"):
+            files[f"{base}/other/a"] = "1"
+            expected[f"/{base}"] = (app("flatpak"), None, 1)
+            for name, area_class in (("app", DOWNLOADABLE), ("runtime", DOWNLOADABLE), ("repo", DOWNLOADABLE),
+                                     ("overrides", PERSONAL), ("db", PERSONAL)):
+                files[f"{base}/{name}/a"] = "1"
+                expected[f"/{base}/{name}"] = (app("flatpak"), area_class, 1)
+        self.deck(
+            {
+                **files,
+                "home/user/.ollama/models/a": "12",
+                "home/user/.cache/huggingface/token": "123",
+                "home/user/.cache/huggingface/hub/a": "1",
+                "home/user/.cache/huggingface/xet/a": "1",
+                f"{caches}/tmp/a": "12",
+                f"{caches}/fontconfig/a": "1",
+                f"{caches}/mesa_shader_cache_db/a": "1",
+                f"{caches}/radv_builtin_shaders64/a": "1",
+                "nix/var/nix/db/a": "1",
+                "nix/store/a": "1",
+            },
+            {
+                **expected,
+                "/home/user/.ollama": (app("ollama"), None, 2),
+                "/home/user/.ollama/models": None,
+                "/home/user/.cache/huggingface": (app("huggingface"), None, 3),
+                "/home/user/.cache/huggingface/hub": (app("huggingface"), DOWNLOADABLE, 1),
+                "/home/user/.cache/huggingface/xet": (app("huggingface"), DOWNLOADABLE, 1),
+                f"/{caches}": (app("org.x"), None, 2),
+                f"/{caches}/fontconfig": (app("org.x"), REGENERABLE, 1),
+                f"/{caches}/mesa_shader_cache_db": (app("org.x"), REGENERABLE, 1),
+                f"/{caches}/radv_builtin_shaders64": (app("org.x"), REGENERABLE, 1),
+                "/nix": (app("nix"), None, 2),
+            },
+        )
 
     def test_an_app_that_keeps_clones_is_still_the_owner(self):
         self.deck(
@@ -254,6 +414,114 @@ class SurveyTest(SurveyCase):
 
         files = {"home/user/.ollama/a": "123", "home/user/.ollama/closed/a": "1"}
         self.on({**steam_deck(), **files}, check, prepare=close)
+
+
+class Deadly:
+    """A platform that kills the process that looks at anything under /a."""
+
+    def folder(self, path):
+        if path != "/a":
+            os.kill(os.getpid(), signal.SIGKILL)
+        return Folder(5, tuple(str(number) for number in range(20)), (), ())
+
+
+# A walk whose processes stay at work, each one after saying so: one of them with a command, by the pipe of its name.
+STUCK = """
+import os, signal, subprocess, sys, time
+from gvsh.areas.catalog import Patterns
+from gvsh.areas.model import Area
+from gvsh.areas.walk import WORKERS, Step, Walker, walk
+from gvsh.platforms.host import Host
+
+class Stuck:
+    def folder(self, path):
+        os.write(1, b".")
+        time.sleep(30)
+
+class Slow(subprocess.Popen):
+    def __init__(self, *args, **options):
+        super().__init__(*args, **options)
+        time.sleep(30)
+
+def command():
+    if "slow" in sys.argv:
+        subprocess.Popen = Slow
+    Host().run("sh", "-c", 'exec > "$0"; echo; sleep 30', sys.argv[1], seconds=30)
+
+# A test in the background can have it ignored.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+steps = [Step(f"/{n}", (), Area("/")) for n in range(WORKERS)]
+walk(Walker(Stuck(), Patterns([]), frozenset()), steps, command)
+"""
+
+
+class ProcessTest(SurveyCase):
+    """What happens to the walk when a process ends before its time."""
+
+    def test_what_was_added_up_outlives_a_killed_process(self):
+        main = os.getpid()
+
+        def aside():
+            if os.getpid() != main:
+                time.sleep(30)
+            return "aside"
+
+        area = Area("/a")
+        walker = walk_module.Walker(Deadly(), Patterns([]), frozenset())
+        with mock.patch.object(walk_module, "BATCH", 1), mock.patch.object(walk_module, "SHARE", 2):
+            found = walk_module.walk(walker, [walk_module.Step("/a", (), area)], aside)
+        self.assertEqual(found, ({area: walk_module.Tally(size=5, unread=20)}, "aside"))
+
+    def test_nothing_outlives_the_main_process(self):
+        for reason in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
+            with self.subTest(reason=reason.name):
+                self.stop(reason)
+
+    def test_a_command_that_is_only_just_starting_ends_too(self):
+        self.stop(signal.SIGINT, "slow")
+
+    def stop(self, reason, *options):
+        source = os.path.dirname(os.path.dirname(os.path.dirname(walk_module.__file__)))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        pipe = f"{folder.name}/pipe"
+        os.mkfifo(pipe)
+        command = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, command)
+        with subprocess.Popen(
+            [sys.executable, "-B", "-c", STUCK, pipe, *options], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env={**os.environ, "PYTHONPATH": source}, start_new_session=True,
+        ) as main:
+            try:
+                for _ in range(walk_module.WORKERS):
+                    self.assertEqual(main.stdout.read(1), b".")
+                self.assertTrue(select.select([command], [], [], 10)[0], "the command did not start")
+                self.assertEqual(os.read(command, 9), b"\n")
+                main.send_signal(reason)
+                # Its output ends when no process has it open, and the pipe when the command and its child are gone.
+                _, errors = main.communicate(timeout=4)
+                self.assertTrue(select.select([command], [], [], 4)[0], "the command is still there")
+                self.assertEqual(os.read(command, 9), b"")
+                self.assertEqual(b"KeyboardInterrupt" in errors, reason is signal.SIGINT)
+            except subprocess.TimeoutExpired:
+                self.fail("a process is still there")
+            finally:
+                try:
+                    os.killpg(main.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def test_a_process_that_starts_without_its_parent_ends(self):
+        context = walk_module.multiprocessing.get_context("fork")
+        for parent, code in ((os.getpid(), 0), (0, 1)):
+            process = context.Process(target=walk_module._start, args=(None, None, parent))
+            process.start()
+            process.join()
+            self.assertEqual(process.exitcode, code)
+
+    def test_a_system_that_cannot_tie_processes_is_walked_too(self):
+        with mock.patch("ctypes.CDLL", side_effect=OSError):
+            self.deck({"home/user/.cache/pip/a": "12"}, {"/home/user/.cache/pip": (app("pip"), DOWNLOADABLE, 2)})
 
 
 class MountTest(SurveyCase):
@@ -328,8 +596,8 @@ def full_deck():
         **steam_deck(),
         "home/user/.local/share/containers/storage/a": "1" * 6000,
         "home/user/.cache/ccache/a": "1" * 2000,
-        "home/user/.ollama/models/a": "1" * 3000,
-        "home/user/.ollama/a": "1" * 10,
+        "home/user/.npm/_cacache/a": "1" * 3000,
+        "home/user/.npm/a": "1" * 10,
         "home/user/Documents/a": "1" * 1500,
         "home/user/.cache/\udcff\n\x1b[31m/a": "1" * 700,
         "run/media/user/card/films/a": "1" * 20,
@@ -370,7 +638,7 @@ class TextTest(SurveyCase):
             self.assertEqual(home.splitlines(), [
                 "/home: 159,7 MB usados de 204,8 MB, quedan 41,0 MB",
                 "     6,0 kB  podman: sin clasificar",
-                "     3,0 kB  ollama: se puede volver a bajar 3,0 kB, sin clasificar 10 B",
+                "     3,0 kB  npm: se puede volver a bajar 3,0 kB, sin clasificar 10 B",
                 "     2,0 kB  ccache: se rehace solo",
                 "     1,5 kB  tú: datos personales",
                 "      700 B  sin dueño conocido: ~/.cache/\\xff\\n\\x1b[31m (700 B)",
@@ -421,7 +689,7 @@ class TextTest(SurveyCase):
     def test_the_rest_are_added_up(self):
         files = steam_deck()
         for number in range(12):
-            files[f"home/user/.var/app/app{number}/cache/a"] = "1" * (100 + number)
+            files[f"home/user/.var/app/app{number}/cache/fontconfig/a"] = "1" * (100 + number)
             files[f"home/user/.cache/thing{number}/a"] = "1" * (100 + number)
 
         def check(found):

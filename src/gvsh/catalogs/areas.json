@@ -44,16 +44,40 @@
     {"paths": ["{steam}/steamapps/shadercache", "{steam}/appcache/httpcache"], "owner": {"kind": "app", "name": "steam"}, "class": "regenerable"},
     {"paths": ["{steam}/steamapps/compatdata", "{steam}/userdata"], "owner": {"kind": "app", "name": "steam"}, "class": "personal"},
 
-    {"paths": ["/var/lib/flatpak", "~/.local/share/flatpak"], "owner": {"kind": "app", "name": "flatpak"}, "class": "downloadable"},
+    {"paths": ["/var/lib/flatpak", "~/.local/share/flatpak"], "owner": {"kind": "app", "name": "flatpak"}},
+    {
+      "paths": [
+        "/var/lib/flatpak/app", "/var/lib/flatpak/runtime", "/var/lib/flatpak/repo",
+        "~/.local/share/flatpak/app", "~/.local/share/flatpak/runtime", "~/.local/share/flatpak/repo"
+      ],
+      "owner": {"kind": "app", "name": "flatpak"},
+      "class": "downloadable"
+    },
+    {
+      "paths": [
+        "/var/lib/flatpak/overrides", "/var/lib/flatpak/db",
+        "~/.local/share/flatpak/overrides", "~/.local/share/flatpak/db"
+      ],
+      "owner": {"kind": "app", "name": "flatpak"},
+      "class": "personal"
+    },
     {"paths": ["~/.var/app/*"], "owner": {"kind": "app", "name": "*"}, "class": "personal"},
-    {"paths": ["~/.var/app/*/cache"], "owner": {"kind": "app", "name": "*"}, "class": "regenerable"},
+    {"paths": ["~/.var/app/*/cache"], "owner": {"kind": "app", "name": "*"}},
+    {
+      "paths": [
+        "~/.var/app/*/cache/fontconfig", "~/.var/app/*/cache/mesa_shader_cache*",
+        "~/.var/app/*/cache/radv_builtin_shaders*"
+      ],
+      "owner": {"kind": "app", "name": "*"},
+      "class": "regenerable"
+    },
 
     {"paths": ["~/.local/share/containers", "/var/lib/containers"], "owner": {"kind": "app", "name": "podman"}},
     {"paths": ["~/.local/share/docker", "/var/lib/docker"], "owner": {"kind": "app", "name": "docker"}},
 
     {"paths": ["~/.ollama"], "owner": {"kind": "app", "name": "ollama"}},
-    {"paths": ["~/.ollama/models"], "owner": {"kind": "app", "name": "ollama"}, "class": "downloadable"},
-    {"paths": ["~/.cache/huggingface"], "owner": {"kind": "app", "name": "huggingface"}, "class": "downloadable"},
+    {"paths": ["~/.cache/huggingface"], "owner": {"kind": "app", "name": "huggingface"}},
+    {"paths": ["~/.cache/huggingface/hub", "~/.cache/huggingface/xet"], "owner": {"kind": "app", "name": "huggingface"}, "class": "downloadable"},
     {"paths": ["~/.claude"], "owner": {"kind": "app", "name": "claude-code"}, "class": "personal"},
     {"paths": ["~/.local/share/claude/versions"], "owner": {"kind": "app", "name": "claude-code"}, "class": "downloadable"},
 
@@ -77,7 +101,7 @@
     {"paths": ["~/.cache/mesa_shader_cache*", "~/.cache/radv_builtin_shaders*"], "owner": {"kind": "app", "name": "mesa"}, "class": "regenerable"},
     {"paths": ["~/.cache/fontconfig", "~/.cache/thumbnails"], "owner": {"kind": "system"}, "class": "regenerable"},
 
-    {"paths": ["/nix"], "owner": {"kind": "app", "name": "nix"}, "class": "downloadable"},
+    {"paths": ["/nix"], "owner": {"kind": "app", "name": "nix"}},
     {"paths": ["/var/cache", "/var/cache/pacman", "/var/log", "/var/lib/systemd/coredump"], "owner": {"kind": "system"}}
   ]
 }
