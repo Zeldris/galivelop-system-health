@@ -1,9 +1,11 @@
 """The platform context over simulated machines, and a smoke test on the real one."""
 
 import errno
+import json
 import os
 import re
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -31,7 +33,7 @@ from gvsh.platforms import (
     detect,
 )
 from gvsh.platforms import host as host_module
-from gvsh.platforms.host import Host
+from gvsh.platforms.host import TEXT_BYTES, Host
 from tests.machines import (
     ENVIRON,
     PROGRAM,
@@ -444,6 +446,61 @@ class FolderTest(MachineCase):
         self.assertLess(Host(root).folder(root / "a").size, 1_000_000)
 
 
+class TextTest(MachineCase):
+    """What others left where a small text file is looked for."""
+
+    def setUp(self):
+        self.root = build(self, {"a/text": "caf\udce9\n"})
+        self.platform = detect(self.root, ENVIRON, SimulatedHost())
+
+        def give_up(*_):
+            raise AssertionError("still waiting")
+
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, give_up))
+        self.addCleanup(signal.setitimer, signal.ITIMER_REAL, 0)
+        signal.setitimer(signal.ITIMER_REAL, 5)
+
+    def test_regular(self):
+        (self.root / "a/link").symlink_to("text")
+        for path in ("/a/text", "/a/link"):
+            self.assertEqual(self.platform.text(path), "caf\udce9\n")
+        self.assertFails(lambda: self.platform.text("/a/none"), "/a/none", Reason.MISSING)
+        self.assertFails(lambda: self.platform.text("/a"), "/a", Reason.FAILED)
+
+    def test_pipe(self):
+        os.mkfifo(self.root / "a/pipe")
+        self.assertFails(lambda: self.platform.text("/a/pipe"), "/a/pipe", Reason.FAILED)
+
+    def test_socket(self):
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(self.root / "a/socket"))
+            self.assertFails(lambda: self.platform.text("/a/socket"), "/a/socket", Reason.FAILED)
+
+    def test_device(self):
+        (self.root / "a/device").symlink_to("/dev/null")
+        self.assertFails(lambda: self.platform.text("/a/device"), "/a/device", Reason.FAILED)
+
+    def test_too_big(self):
+        """Not cut: half a file says something else."""
+        for name, size in (("fits", TEXT_BYTES), ("big", TEXT_BYTES + 1)):
+            with open(self.root / name, "wb") as file:
+                file.truncate(size)
+        self.assertEqual(len(self.platform.text("/fits")), TEXT_BYTES)
+        self.assertFails(lambda: self.platform.text("/big"), "/big", Reason.FAILED)
+
+    def test_a_name_that_cannot_be(self):
+        for path in ("/a\0b/.git/config", "/a/\ud800"):
+            with self.subTest(repr(path)):
+                self.assertFails(lambda path=path: self.platform.text(path), path, Reason.MISSING)
+
+    def test_the_kernel_files_have_no_limit(self):
+        line = "{0} 1 0:{0} / /mnt/{0} rw - tmpfs tmpfs rw\n"
+        count = TEXT_BYTES // 30
+        text = "".join(line.format(number) for number in range(2, count + 2))
+        self.assertGreater(len(text), TEXT_BYTES)
+        self.on({"proc/self/mountinfo": text}, lambda p: self.assertEqual(len(p.mounts()), count))
+
+
 class CardTest(MachineCase):
     def slots(self, files, expected, faults=()):
         def check(platform):
@@ -477,15 +534,16 @@ class CardTest(MachineCase):
 
 class ContainerUsageTest(MachineCase):
     ASKED = "podman system df --format json"
+    STORAGE = "home/user/.local/share/containers/storage"
+    ALIVE = "run/user/1000/libpod/tmp/alive"
 
-    def usage(self, output, storage=True):
-        """The listing and the commands that were run, with each adapter."""
-        files = steam_deck()
-        if storage:
-            files["home/user/.local/share/containers/storage"] = None
+    def usage(self, output, without=(), environ=ENVIRON):
+        """The listing and the commands that were run, with each adapter, on a Deck without some of its files."""
+        files = {name: content for name, content in steam_deck().items() if name not in without}
+        files[self.STORAGE] = None
         host = SimulatedHost(podman=output)
         found = []
-        self.on(files, lambda platform: found.append(platform.container_usage()), host=host)
+        self.on(files, lambda platform: found.append(platform.container_usage()), environ, host)
         self.assertEqual(found[0].items, found[1].items)
         return found[0], host.asked
 
@@ -498,10 +556,42 @@ class ContainerUsageTest(MachineCase):
         ))
         self.assertEqual(listing.problems, ())
 
-    def test_not_asked_without_storage(self):
-        """Asking would create it."""
-        listing, asked = self.usage(podman_usage(), storage=False)
-        self.assertEqual((listing.items, listing.problems, asked), ((), (), []))
+    def test_not_asked_if_it_keeps_nothing_or_is_not_there(self):
+        """Asking would create its database."""
+        for name in (f"{self.STORAGE}/db.sql", "usr/bin/podman"):
+            with self.subTest(without=name):
+                listing, asked = self.usage(podman_usage(), without=(name,))
+                self.assertEqual((listing.items, listing.problems, asked), ((), (), []))
+
+    def test_not_asked_if_it_would_be_its_first_use_since_the_boot(self):
+        """Asking would refresh its database and leave a process running."""
+        no_runtime = {name: value for name, value in ENVIRON.items() if name != "XDG_RUNTIME_DIR"}
+        for without, environ, source in (
+            ((self.ALIVE,), ENVIRON, f"/{self.ALIVE}"),
+            ((), no_runtime, "XDG_RUNTIME_DIR"),
+            ((), {**ENVIRON, "XDG_RUNTIME_DIR": "run/user/1000"}, "XDG_RUNTIME_DIR"),
+        ):
+            with self.subTest(source, environ=environ):
+                listing, asked = self.usage(podman_usage(), without, environ)
+                self.assertEqual((listing.items, problems(listing), asked), ((), [(source, Reason.MISSING)], []))
+
+    def test_nowhere_to_look_for_podman(self):
+        listing, asked = self.usage(podman_usage(), environ={**ENVIRON, "PATH": ""})
+        self.assertEqual((listing.items, problems(listing), asked), ((), [("PATH", Reason.MISSING)], []))
+
+    @NOT_ROOT
+    def test_denied(self):
+        for name, source, reason in (
+            (self.STORAGE, f"/{self.STORAGE}/db.sql", Reason.DENIED),
+            ("usr/bin", "PATH", Reason.FAILED),
+            ("run/user/1000", f"/{self.ALIVE}", Reason.DENIED),
+        ):
+            with self.subTest(name):
+                root = build(self, steam_deck())
+                self.locked(root, name)
+                host = SimulatedHost(podman=podman_usage())
+                listing = detect(root, ENVIRON, host).container_usage()
+                self.assertEqual((listing.items, problems(listing), host.asked), ((), [(source, reason)], []))
 
     def test_failures(self):
         cases = [
@@ -511,6 +601,12 @@ class ContainerUsageTest(MachineCase):
             ('[{"Type": "Pods", "Total": 1, "Active": 1, "RawSize": 1, "RawReclaimable": 1}]', Reason.MALFORMED),
             ('[{"Type": "Images"}]', Reason.MALFORMED),
         ]
+        entry = {"Type": "Images", "Total": 1, "Active": 1, "RawSize": 1, "RawReclaimable": 1}
+        for key in ("Total", "Active", "RawSize", "RawReclaimable"):
+            for value in (-200, 1.5, True, "1", None, float("inf"), float("nan")):
+                cases.append((json.dumps([{**entry, key: value}]), Reason.MALFORMED))
+            # An older podman does not give them all.
+            cases.append((json.dumps([{name: entry[name] for name in entry if name != key}]), Reason.MALFORMED))
         for output, reason in cases:
             with self.subTest(output):
                 listing, _ = self.usage(output)

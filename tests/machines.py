@@ -20,7 +20,7 @@ from gvsh.platforms.linux import Linux
 from gvsh.platforms.steamos import SteamOS
 
 ADAPTERS = (Linux, SteamOS)
-ENVIRON = {"PATH": "/usr/bin", "HOME": "/home/user"}
+ENVIRON = {"PATH": "/usr/bin", "HOME": "/home/user", "XDG_RUNTIME_DIR": "/run/user/1000"}
 
 
 class Executable(str):
@@ -182,11 +182,14 @@ def steam_deck() -> dict[str, str | None]:
         "usr/bin/podman": PROGRAM,
         "usr/bin/distrobox": PROGRAM,
         "home/user/.local/share/Steam": None,
+        "home/user/.local/share/containers/storage/db.sql": "",
+        "run/user/1000/libpod/tmp/alive": "",
     }
 
 
 def deck_host() -> SimulatedHost:
-    """The Deck's answers: `/` read-only on btrfs, without inodes; a quota in /tmp smaller than its size; one failed unit."""
+    """The Deck's answers: `/` read-only on btrfs, without inodes; a quota in /tmp smaller than its size; one failed
+    unit; a podman in use that lists nothing."""
     return SimulatedHost(
         spaces={
             "/": (1000, 300, 200, 0, 0),
@@ -197,6 +200,7 @@ def deck_host() -> SimulatedHost:
         quota=(6000000, 2048000),
         failed={"system": units("example.service"), "user": units()},
         read_only=("/",),
+        podman="[]",
     )
 
 

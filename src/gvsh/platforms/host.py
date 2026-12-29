@@ -18,6 +18,7 @@ Q_GETQUOTA_USER = 0x800007 << 8
 # struct if_dqblk: block limits in KiB (hard, soft), bytes used, three inode fields, two grace times, valid mask.
 DQBLK = struct.Struct("=8QI4x")
 COMMAND_SECONDS = 10
+TEXT_BYTES = 64 * 1024
 
 
 def _quotactl_fd(descriptor: int, uid: int, answer: ctypes.Array) -> int:
@@ -90,6 +91,25 @@ class Host:
                 else:
                     size += self.allocated(info)
         return Folder(size, tuple(folders), tuple(files), tuple(links), unread)
+
+    def text(self, path: Path) -> bytes:
+        """The content of a regular file of up to TEXT_BYTES; anything else is an OSError."""
+        try:
+            # Others may have put anything here: opening a pipe would wait for its writer, and a terminal be taken.
+            descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOCTTY)
+        except ValueError:
+            # A name with a NUL, or that the filesystem's encoding does not have: no file can be called that.
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT)) from None
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
+            with open(descriptor, "rb", closefd=False) as file:
+                content = file.read(TEXT_BYTES + 1)
+        finally:
+            os.close(descriptor)
+        if len(content) > TEXT_BYTES:
+            raise OSError(errno.EFBIG, os.strerror(errno.EFBIG))
+        return content
 
     @staticmethod
     def allocated(info: os.stat_result) -> int:
