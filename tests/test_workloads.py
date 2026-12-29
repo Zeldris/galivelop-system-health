@@ -235,6 +235,8 @@ class CatalogTest(unittest.TestCase):
             (entry(source=""), "source: not a non-empty text"),
             (entry(source="/a"), "source: not of the repo"),
             (entry(source="~/a"), "source: not of the repo"),
+            (entry(source="~other/a"), "source: not of the repo"),
+            (entry(source="~other"), "source: not of the repo"),
             (entry(source="a/../../b"), "source: not of the repo"),
         ]
         for data, reason in cases:
@@ -298,13 +300,37 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(data["temperatures"]["gpu"], {"highest": 40, "limit": None})
         self.assertEqual(data["unread"], [{"source": "/proc/x", "reason": "denied"}])
 
+    def test_a_field_with_a_default_may_be_missing(self):
+        full = run(**FULL)
+        for name, default in Run._field_defaults.items():
+            with self.subTest(name=name):
+                data = to_data(full)
+                del data[name]
+                self.assertEqual(from_data(data), full._replace(**{name: default}))
+        data = to_data(full)
+        del data["temperatures"]["cpu"]["limit"]
+        self.assertEqual(from_data(data).temperatures["cpu"], Heat(50.5))
+
+    def test_a_field_without_a_default_may_not_be_missing(self):
+        for name in set(Run._fields) - set(Run._field_defaults):
+            with self.subTest(name=name):
+                data = to_data(run())
+                del data[name]
+                with self.assertRaisesRegex(ValueError, f"run: {name} is missing"):
+                    from_data(data)
+
+    def test_the_keys_of_a_newer_gvsh_are_left_out(self):
+        full = run(**FULL)
+        data = to_data(full)
+        for holder in (data, data["tmp"], data["disks"]["/var"], data["temperatures"]["cpu"], data["unread"][0]):
+            holder["newer"] = 1
+        self.assertEqual(from_data(data), full)
+
     def test_what_is_wrong_is_rejected_with_its_reason(self):
         sound = to_data(run(**FULL))
-        room = sound["tmp"]
         cases = [
             ([], "run: not an object"),
-            ({key: value for key, value in sound.items() if key != "tmp"}, "run: tmp is missing"),
-            ({**sound, "other": 1}, "run: unknown key other"),
+            ({key: value for key, value in sound.items() if key != "alone"}, "run: alone is missing"),
             ({**sound, "repo": None}, "repo: not a text"),
             ({**sound, "seconds": True}, "seconds: not a number"),
             ({**sound, "seconds": None}, "seconds: not a number"),
@@ -318,8 +344,8 @@ class RecordTest(unittest.TestCase):
             ({**sound, "disks": []}, "disks: not an object"),
             ({**sound, "tmp": [1000, 500, 500]}, "tmp: not an object"),
             ({**sound, "tmp": {"total": 1, "least_free": 1}}, "tmp: start_free is missing"),
-            ({**sound, "tmp": {**room, "x": 1}}, "tmp: unknown key x"),
-            ({**sound, "temperatures": {"x": {"highest": 1}}}, "temperatures: x: limit is missing"),
+            ({**sound, "temperatures": {"x": {"limit": 1}}}, "temperatures: x: highest is missing"),
+            ({**sound, "unread": [{"source": "a"}]}, "unread: reason is missing"),
             ({**sound, "unread": {}}, "unread: not a list"),
             ({**sound, "unread": [{"source": "a", "reason": "bored"}]}, "unread: unknown reason bored"),
             ({**sound, "values": {"model": 1}}, "values: model: not a text"),
