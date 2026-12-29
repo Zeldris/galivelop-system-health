@@ -15,6 +15,7 @@ from gvsh import __version__
 from gvsh.cli import main
 from gvsh.platforms.steamos import SteamOS
 from tests.machines import ENVIRON, build, deck_host, steam_deck
+from tests.schemas import problems
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 
@@ -112,8 +113,8 @@ class UsageErrorTest(unittest.TestCase):
         cases = [
             (("--nope",), "gvsh: error de uso: argumentos no reconocidos: --nope",
              "gvsh: error: unrecognized arguments: --nope"),
-            (("extra", "--version"), "gvsh: error de uso: orden no reconocida: extra --version (hay: check, space)",
-             "gvsh: error: unknown command: extra --version (choose from: check, space)"),
+            (("extra", "--version"), "gvsh: error de uso: orden no reconocida: extra --version (hay: check, space, needs)",
+             "gvsh: error: unknown command: extra --version (choose from: check, space, needs)"),
             (("--vers",), "gvsh: error de uso: argumentos no reconocidos: --vers",
              "gvsh: error: unrecognized arguments: --vers"),
         ]
@@ -141,7 +142,7 @@ class UsageErrorTest(unittest.TestCase):
 
     def test_empty_argument_is_visible(self):
         self.assert_usage_error(
-            ("",), "uso: gvsh", "gvsh: error de uso: orden no reconocida: '' (hay: check, space)", LANG="es_ES"
+            ("",), "uso: gvsh", "gvsh: error de uso: orden no reconocida: '' (hay: check, space, needs)", LANG="es_ES"
         )
         self.assert_usage_error(
             ("check", "", "a b"), "usage: gvsh check", "gvsh: error: unrecognized arguments: '' 'a b'"
@@ -233,9 +234,79 @@ class SpaceTest(unittest.TestCase):
         self.assertEqual(*documents)
 
 
+class NeedsTest(unittest.TestCase):
+    def needs(self, *argv, **environ):
+        """(code, stdout, stderr) of `gvsh needs` on the simulated Deck, with nothing of what the repos ask."""
+        host = deck_host()
+        host.spaces["*"] = host.spaces["/home"]
+        deck = SteamOS(build(self, steam_deck()), ENVIRON, host)
+        with mock.patch("gvsh.cli.detect", return_value=deck):
+            return run("needs", *argv, **environ)
+
+    def output(self, *argv, **environ):
+        code, out, err = self.needs(*argv, **environ)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_text(self):
+        self.assertIn("galivelop-watch: le falta 1", self.output(LANG="es_ES"))
+        self.assertIn("galivelop-watch: missing 1", self.output(LANG="en_US"))
+        self.assertIn("git (para funcionar): no está instalado", self.output("galivelop-ade", LANG="es_ES"))
+        self.assertIn("git (to run): not installed", self.output("galivelop-ade", LANG="en_US"))
+
+    def test_json_is_not_translated(self):
+        documents = [json.loads(self.output("--json", "--lang", language)) for language in ("es", "en")]
+        schema = json.loads((SRC / "gvsh" / "schemas" / "gvsh.need.0.schema.json").read_text(encoding="utf-8"))
+        for document in documents:
+            self.assertEqual(list(problems(document, schema, schema)), [])
+            self.assertGreater(len(document["repos"]), 10)
+            del document["at"]
+        self.assertEqual(*documents)
+
+    def test_one_repo_wherever_the_options_are(self):
+        orders = [
+            ("--json", "galivelop-ade"),
+            ("galivelop-ade", "--json"),
+            ("--lang", "es", "galivelop-ade", "--json"),
+            ("--json", "--lang=es", "galivelop-ade"),
+        ]
+        for argv in orders:
+            with self.subTest(argv=argv):
+                document = json.loads(self.output(*argv))
+                self.assertEqual([repo["repo"] for repo in document["repos"]], ["galivelop-ade"])
+
+    def test_unknown_repo(self):
+        for language, message in (
+            ("es", "gvsh: error de uso: repo desconocido: nothing-like-this (hay: galivelop-ade, "),
+            ("en", "gvsh: error: unknown repo: nothing-like-this (choose from: galivelop-ade, "),
+        ):
+            with self.subTest(language):
+                code, out, err = self.needs("nothing-like-this", "--lang", language)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("gvsh needs [-h]", err)
+                self.assertIn(message, err.splitlines()[-1])
+                self.assertIn("galivelop-worlds)", err.splitlines()[-1])
+
+    def test_unknown_repo_is_shown_safely(self):
+        for name in ("a\x1b[31m\nb", ""):
+            with self.subTest(name=name):
+                code, _, err = self.needs(name, "--lang", "en")
+                self.assertEqual(code, 2)
+                self.assertIn("unknown repo:", err)
+                self.assertNotIn("\x1b", err)
+                self.assertNotIn("\nb", err)
+
+    def test_one_repo_at_most(self):
+        for argv in (("galivelop-ade", "galivelop-watch"), ("--json", "galivelop-ade", "galivelop-watch")):
+            with self.subTest(argv=argv):
+                code, _, err = self.needs(*argv, "--lang", "en")
+                self.assertEqual(code, 2)
+                self.assertIn("unrecognized arguments: galivelop-watch", err)
+
+
 class InterruptTest(unittest.TestCase):
     def test_ctrl_c(self):
-        for command in ("check", "space"):
+        for command in ("check", "space", "needs"):
             with self.subTest(command), mock.patch("gvsh.cli.detect", side_effect=KeyboardInterrupt):
                 self.assertEqual(run(command), (130, "", ""))
 
@@ -273,6 +344,14 @@ class SmokeTest(unittest.TestCase):
         document = json.loads(done.stdout)
         self.assertEqual(document["kind"], "gvsh.space/0")
         self.assertTrue(document["areas"])
+
+    def test_needs_on_the_real_machine(self):
+        environ = {name: os.environ[name] for name in ("PATH", "HOME", "XDG_RUNTIME_DIR") if name in os.environ}
+        done = self.run_process("needs", "--json", PYTHONIOENCODING="ascii", **environ)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        document = json.loads(done.stdout)
+        self.assertEqual(document["kind"], "gvsh.need/0")
+        self.assertTrue(document["repos"])
 
     def test_output_without_accents(self):
         done = self.run_process(GVSH_LANG="es", PYTHONIOENCODING="ascii")

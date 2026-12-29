@@ -39,23 +39,30 @@ class SimulatedHost(Host):
 
     `spaces` maps a target to its blocks of 4 KiB (total, free, available) and its inodes (total, available); a
     target that is not there does not exist, and one in `read_only` cannot be written. `failed` maps "system" and
-    "user" to the output of systemctl, and `podman` is that of its `system df`. `tools` maps the first two words of a
+    "user" to the output of systemctl, `podman` is that of its `system df` and `containers` that of its `ps`. `tools` maps the first two words of a
     command of another Galivelop tool, such as "gmod detect", to its output; one that is not there is not installed.
+    `versions` maps the path of a program to what it prints when asked its version. The space of "*", if given, is that
+    of any target that is not named.
     """
 
-    def __init__(self, spaces=None, quota=None, failed=None, read_only=(), podman=None, tools=None) -> None:
+    def __init__(
+        self, spaces=None, quota=None, failed=None, read_only=(), podman=None, tools=None, containers=None,
+        versions=None,
+    ) -> None:
         self.spaces = spaces or {}
         self.answer = quota
         self.failed = failed or {}
         self.read_only = read_only
         self.podman = podman or failure(errno.ENOENT)
         self.tools = tools or {}
+        self.containers = containers or failure(errno.ENOENT)
+        self.versions = versions or {}
         self.asked: list[str] = []
 
     def space(self, target):
         self.asked.append(target)
         blocks, free, available, inodes, inodes_available = self._given(
-            self.spaces.get(target, failure(errno.ENOENT))
+            self.spaces.get(target, self.spaces.get("*", failure(errno.ENOENT)))
         )
         return SimpleNamespace(
             f_frsize=4096,
@@ -77,8 +84,10 @@ class SimulatedHost(Host):
 
     def run(self, *command, seconds=None):
         self.asked.append(" ".join(command))
+        if command[0].startswith("/"):
+            return self._given(self.versions.get(command[0], failure(errno.ENOENT)))
         if command[0] == "podman":
-            return self._given(self.podman)
+            return self._given(self.containers if command[1] == "ps" else self.podman)
         if command[0] in ("gvrun", "gmod"):
             return self._given(self.tools.get(" ".join(command[:2]), failure(errno.ENOENT)))
         manager = "user" if "--user" in command else "system"
@@ -94,6 +103,21 @@ class SimulatedHost(Host):
 def units(*names: str) -> str:
     """The output of systemctl for these failed units."""
     return json.dumps([{"unit": name, "load": "loaded", "active": "failed", "sub": "failed"} for name in names])
+
+
+def tcp(*sockets: tuple[int, str], width: int = 8) -> str:
+    """/proc/net/tcp, or tcp6 with `width` 32, with these (port, state)."""
+    none = "0" * width
+    lines = [
+        f"  {number}: {none}:{port:04X} {none}:0000 {state} 00000000:00000000 00:00000000 00000000  1000 0 {number}"
+        for number, (port, state) in enumerate(sockets)
+    ]
+    return "\n".join(["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt", *lines, ""])
+
+
+def podman_ps(*names: str) -> str:
+    """The output of `podman ps` for containers with these names."""
+    return json.dumps([{"Names": [name], "State": "exited"} for name in names])
 
 
 def build(case: unittest.TestCase, files: Mapping[str, str | None]) -> Path:
@@ -185,6 +209,8 @@ def steam_deck() -> dict[str, str | None]:
         "usr/bin/flatpak": PROGRAM,
         "usr/bin/podman": PROGRAM,
         "usr/bin/distrobox": PROGRAM,
+        "proc/net/tcp": tcp((11434, "0A"), (50000, "01")),
+        "proc/net/tcp6": tcp((8080, "0A"), width=32),
         "home/user/.local/share/Steam": None,
         "home/user/.local/share/containers/storage/db.sql": "",
         "run/user/1000/libpod/tmp/alive": "",
@@ -273,11 +299,12 @@ def quiet_tools() -> dict[str, str]:
 
 def deck_host() -> SimulatedHost:
     """The Deck's answers: `/` read-only on btrfs, without inodes; a quota in /tmp smaller than its size; one failed
-    unit; a podman in use that lists nothing."""
+    unit; a podman in use that keeps nothing and has a container "dev"."""
     return SimulatedHost(
         spaces={
             "/": (1000, 300, 200, 0, 0),
             "/home": (50000, 11000, 10000, 4000, 3000),
+            "/home/user": (50000, 11000, 10000, 4000, 3000),
             "/run/media/user/card": (30000, 20000, 20000, 2000, 1900),
             "/tmp": (2000, 1500, 1500, 900, 800),
         },
@@ -285,6 +312,7 @@ def deck_host() -> SimulatedHost:
         failed={"system": units("example.service"), "user": units()},
         read_only=("/",),
         podman="[]",
+        containers=podman_ps("dev"),
         tools=quiet_tools(),
     )
 
@@ -309,6 +337,7 @@ def linux_pc() -> dict[str, str | None]:
         "sys/class/power_supply": None,
         "run/systemd/system": None,
         "usr/bin/docker": PROGRAM,
+        "proc/net/tcp": tcp((22, "0A")),
     }
 
 
@@ -316,4 +345,4 @@ def pc_host() -> SimulatedHost:
     """The desktop's answers: /tmp is a directory of `/`, without quota, and nothing failed."""
     root = (90000, 80000, 75000, 5000, 4000)
     failed = {"system": units(), "user": units()}
-    return SimulatedHost({"/": root, "/tmp": root}, None, failed, tools=quiet_tools())
+    return SimulatedHost({"/": root, "/tmp": root}, None, failed, tools=quiet_tools(), containers="[]")

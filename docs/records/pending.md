@@ -50,7 +50,12 @@
 - (2026-12-29) `gvsh` busca `gvrun` y `gmod` en el PATH. Un servicio de systemd puede no tener `~/.local/bin` en el suyo, y saldrían como que no existen: mirarlo en la vigilancia (`0.3`) y en SH-10.
 - (2026-12-29) El test que pregunta a los `gvrun` y `gmod` instalados se salta, con su motivo, donde no están; `REVIEW.md` pide que uno así falle en el CI. Hacerlo cuando `gmod inventory` esté publicado y el CI pueda instalarlos.
 - (2026-12-29) Sin comprobar: si `gvrun` puede apuntar a un Ollama de otra máquina. Entonces `gvsh check` usaría la red a través de él (invariante 1); preguntarlo a `galivelop-runtime`.
+- (2026-12-29) Lo que el catálogo de necesidades (SH-20) aún no sabe decir: la RAM que pide cada carga (imagen 7000 MB, voz 4096 MB, música 4 GB; es de SH-18 y SH-42); los 500 MB libres en la microSD del generador de vídeo; el `numpy` y el `scipy` del de música; Vulkan y las bibliotecas compartidas; si el Chromium de Playwright es el de la versión que se usa (solo se mira su carpeta); un contenedor de Docker (solo se miran los de podman); un Ollama en otro puerto.
+- (2026-12-29) `galivelop-image-generator` tiene en su copia local un instalador en Rust que no está en su `main`: al fusionarse, añadirle `rustup` y `cc` en `catalogs/needs.json`.
+- (2026-12-29) SH-20: un `blender` de otra versión en el PATH taparía el de su carpeta en `gvsh needs`, que diría «otra versión»: `program` devuelve el primero que encuentra. Se deja así hasta que pase.
+- (2026-12-29) SH-20, leve: `gvsh needs` no cuenta lo que hay tras un enlace simbólico dentro de la carpeta de un sitio (`Folder` los deja fuera): un modelo enlazado y sin espacio libre sale `missing`/`room` aunque ya esté. Arreglo: que `Folder` declare los enlaces y se cuente su destino o se responda `unknown`.
 
 ## Decidido
 
+- (2026-12-29) SH-20: en `catalogs/needs.json`, las necesidades de `galivelop-developer` llevan `source: null` porque el repo es privado: se dice qué pide, no en qué archivo.
 - (2026-12-28) La persona confirma que el nombre `galivelop-developer` y su descripción del mapa del DDD son publicables.
