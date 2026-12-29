@@ -140,6 +140,24 @@ class SurveyMountsTest(unittest.TestCase):
         self.assertEqual(self.sizes(areas), {"/mnt/d/work": 3})
         self.assertEqual(areas["/mnt/d/work"].area, Area("/mnt/d/work"))
 
+    def test_a_mount_in_a_cache_does_not_come_back_as_the_cache_does(self):
+        """Nobody else walks what it shows."""
+        for cache, owner in ((".cache/ccache", "ccache"), (".cache/pip", "pip")):
+            path = f"{HOME}/{cache}/x"
+            areas = self.look((ROOT, (path, "8:2", "/srv/work")), {f"{HOME}/{cache}/a": "12", f"{path}/a": "123"})
+            self.assertEqual(self.sizes(areas), {f"{HOME}/{cache}": 2, path: 3})
+            self.assertEqual(areas[path].area, Area(path, Owner(OwnerKind.APP, owner)))
+
+    def test_a_mount_inside_an_area_counts_in_its_own_disk(self):
+        """Two subvolumes of a disk whose name is that of the other one."""
+        path = f"{HOME}/Music/flac"
+        areas = self.look(
+            (ROOT, ("/mnt/data", "8:17", "/@data"), (path, "8:17", "/@music")),
+            {"mnt/data/films/a": "1", f"{HOME}/Music/a": "12", f"{path}/a": "123"})
+        self.assertEqual(self.sizes(areas), {"/mnt/data/films": 1, f"{HOME}/Music": 2, path: 3})
+        self.assertEqual((areas[path].disk, areas[f"{HOME}/Music"].disk), ("/mnt/data", "/"))
+        self.assertEqual(areas[path].area, Area(path, PERSON, PERSONAL))
+
     def test_a_bind_inside_another(self):
         """Already so before."""
         files = {"mnt/d/a/b/x": "12", "mnt/d/a/x": "1", "mnt/a/x": "1", "mnt/a/b/x": "12", "mnt/a/c/x": "12"}

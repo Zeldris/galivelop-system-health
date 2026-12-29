@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import NamedTuple
 
 from gvsh.areas.catalog import Pattern, Patterns, load_patterns
-from gvsh.areas.model import Area
+from gvsh.areas.model import Area, AreaClass
 from gvsh.areas.walk import Step, Tally, Walker, walk
 from gvsh.clock import now
 from gvsh.names import utf8
@@ -204,6 +204,18 @@ def _ranking(home: str | None, catalog: Iterable[Pattern], patterns: Patterns) -
     return rank
 
 
+def _step(tree: _Tree, patterns: Patterns, start: str) -> Step:
+    """Where a walk starts. A mount inside an area is one apart: it can be of another disk.
+
+    What it shows was put there by somebody, so it does not come back as the rest of a cache does.
+    """
+    positions, area = patterns.locate(start)
+    if start in tree.mounts and area.path != start:
+        is_kept = area.area_class in (AreaClass.OUTPUT, AreaClass.PERSONAL)
+        area = Area(start, area.owner, area.area_class if is_kept else None)
+    return Step(start, positions, area)
+
+
 def _not_looked_at(
     tree: _Tree, patterns: Patterns, home: str | None, find: Callable[[str], str | None]
 ) -> set[Area]:
@@ -266,7 +278,7 @@ def survey(platform: Platform, clock: Callable[[], datetime] = now) -> Survey:
     cuts = [target for target in tree.mounts if any(_above(target, root) for root in roots)]
     known = [path for path in (*roots, *cuts, *data) if find(path) is not None]
     starts, left_out = _once(tree, known, _ranking(home, catalog, patterns))
-    steps = [Step(start, *patterns.locate(start)) for start in sorted(starts)]
+    steps = [_step(tree, patterns, start) for start in sorted(starts)]
     walker = Walker(platform, patterns, frozenset(left_out.union(tree.mounts)))
     tallies, containers = walk(walker, steps, platform.container_usage)
     for area in _not_looked_at(tree, patterns, home, find):

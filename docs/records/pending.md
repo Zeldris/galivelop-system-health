@@ -36,6 +36,11 @@
   lo ve; no está escrito de dónde salen `WORKERS`, `BATCH` y `SHARE` (`areas/walk.py`); un worktree cuyo repo está en un
   NFS caído puede colgar la lectura; un `.git` que es un enlace simbólico no se ve, y ese repo dentro de `target` saldría
   como `regenerable` (arreglarlo antes de que SH-11 borre nada).
+- (2026-12-29) Leves de la revisión de los arreglos de SH-8: Ctrl-C en los primeros 120 ms de `gvsh space`, mientras se
+  crean sus procesos, puede dejar trazas o salir con 0 (bloquear SIGINT con `pthread_sigmask` en el primer `submit` lo
+  arregla casi siempre), y durante el análisis de la orden da un traceback; si a un proceso del reparto lo matan justo
+  al cerrar, `gvsh space` puede quedarse colgado (1 de 34 intentos); cada AppImage abierta añade una línea a lo que no
+  se mira.
 - (2026-12-29) Leves de la revisión de SH-8, en podman: no se lee el `graphroot` de `storage.conf`; uno antiguo, con
   BoltDB, sale como vacío; si no se ha usado desde el arranque, el motivo que se enseña («…/alive (no existe)») no se
   entiende; ningún test llama al podman real.
