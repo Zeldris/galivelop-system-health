@@ -1,14 +1,20 @@
 """Simulated machines: trees of /etc, /proc, /sys and the rest under a temporary root.
 
 Every value is made up. A machine is a dict of relative path -> text; None is a directory and Executable a program.
+What a machine answers and is not in a file comes from a SimulatedHost.
 """
 
+import errno
+import json
+import os
 import tempfile
 import unittest
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 
 from gvsh.platforms import Platform
+from gvsh.platforms.host import Host
 from gvsh.platforms.linux import Linux
 from gvsh.platforms.steamos import SteamOS
 
@@ -21,6 +27,52 @@ class Executable(str):
 
 
 PROGRAM = Executable("#!/bin/sh\n")
+
+
+def failure(number: int) -> OSError:
+    return OSError(number, os.strerror(number))
+
+
+class SimulatedHost(Host):
+    """A host that never asks the real machine: any answer may be an OSError, which is raised.
+
+    `spaces` maps a target to its blocks of 4 KiB (total, free, available) and its inodes (total, available); a
+    target that is not there does not exist. `failed` maps "system" and "user" to the output of systemctl.
+    """
+
+    def __init__(self, spaces=None, quota=None, failed=None) -> None:
+        self.spaces = spaces or {}
+        self.answer = quota
+        self.failed = failed or {}
+        self.asked: list[str] = []
+
+    def space(self, target):
+        self.asked.append(target)
+        blocks, free, available, inodes, inodes_available = self._given(
+            self.spaces.get(target, failure(errno.ENOENT))
+        )
+        return SimpleNamespace(
+            f_frsize=4096, f_blocks=blocks, f_bfree=free, f_bavail=available, f_files=inodes, f_favail=inodes_available
+        )
+
+    def quota(self, target):
+        return self._given(self.answer)
+
+    def run(self, *command):
+        self.asked.append(" ".join(command))
+        manager = "user" if "--user" in command else "system"
+        return self._given(self.failed.get(manager, failure(errno.ENOENT)))
+
+    @staticmethod
+    def _given(answer):
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+
+def units(*names: str) -> str:
+    """The output of systemctl for these failed units."""
+    return json.dumps([{"unit": name, "load": "loaded", "active": "failed", "sub": "failed"} for name in names])
 
 
 def build(case: unittest.TestCase, files: Mapping[str, str | None]) -> Path:
@@ -44,12 +96,13 @@ def each_adapter(
     files: Mapping[str, str | None],
     check: Callable[[Platform], None],
     environ: Mapping[str, str] = ENVIRON,
+    host: Host | None = None,
 ) -> None:
     """Run `check` with every adapter over the same machine, each as a subtest of `case`."""
     root = build(case, files)
     for adapter in ADAPTERS:
         with case.subTest(adapter=adapter.name):
-            check(adapter(root, environ))
+            check(adapter(root, environ, host or SimulatedHost()))
 
 
 def meminfo(total: int, available: int, swap_total: int, swap_free: int) -> str:
@@ -114,6 +167,20 @@ def steam_deck() -> dict[str, str | None]:
     }
 
 
+def deck_host() -> SimulatedHost:
+    """The Deck's answers: `/` on btrfs, without inodes; a quota in /tmp smaller than its size; one failed unit."""
+    return SimulatedHost(
+        spaces={
+            "/": (1000, 300, 200, 0, 0),
+            "/home": (50000, 11000, 10000, 4000, 3000),
+            "/run/media/user/card": (30000, 20000, 20000, 2000, 1900),
+            "/tmp": (2000, 1500, 1500, 900, 800),
+        },
+        quota=(6000000, 2048000),
+        failed={"system": units("example.service"), "user": units()},
+    )
+
+
 def linux_pc() -> dict[str, str | None]:
     """A desktop: no battery, microSD, Steam, Flatpak or swap; a board chip without labels or limits."""
     hwmon = "sys/class/hwmon"
@@ -128,3 +195,9 @@ def linux_pc() -> dict[str, str | None]:
         "run/systemd/system": None,
         "usr/bin/docker": PROGRAM,
     }
+
+
+def pc_host() -> SimulatedHost:
+    """The desktop's answers: /tmp is a directory of `/`, without quota, and nothing failed."""
+    root = (90000, 80000, 75000, 5000, 4000)
+    return SimulatedHost({"/": root, "/tmp": root}, None, {"system": units(), "user": units()})

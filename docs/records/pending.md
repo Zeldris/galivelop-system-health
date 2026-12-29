@@ -9,18 +9,15 @@
   - Las versiones de Python admitidas (`ciPython`) no llevan fecha ni fuente: anotarlas en el DDD §3.
   - `GVSH_LANG` no sale en la ayuda ni en el README, y va antes que el idioma del sistema.
   - Desde Python 3.14, los errores de uso guardados en un archivo pueden llevar códigos de color (`parser.color`).
-- (2026-12-29) Para SH-6, de la revisión de SH-5 (`src/gvsh/platforms/`):
-  - `Temperature` y `Battery` no llevan la ruta de origen que pide `Reading`: dos NVMe darían lecturas indistinguibles.
-  - `Platform` no da el espacio usado, la cuota de `/tmp` ni los servicios. Hay que ampliarla, porque los demás
-    contextos no conocen la raíz simulada.
-  - No se mira `present`: una batería con `present=0` sale como una normal.
-  - Solo con `distrobox`, sin podman ni docker, `containers` y la capa `box` salen `yes`, pero necesita un motor.
-  - `os-release`: entre comillas dobles no se quita el escape de `\$` ni el del acento grave.
-  - La prueba contra la máquina real solo llama a `capabilities()`: faltan `system()`, `memory()` y `mounts()`.
-  - Sin test que falle al romperlos: el filtro de tarjetas de `_microsd`, `NotADirectoryError` en `_probe` e `ID=` vacío.
-  - `tests/test_project.py`: la regla de la invariante 15 no ve `platforms.linux` usado como atributo.
 - (2026-12-29) Para SH-7: en los textos, `Capability.X.value` y no `f"{Capability.X}"`, que cambia entre Python 3.10 y
   3.13. Las rutas y etiquetas pueden llevar bytes que no son UTF-8 (`surrogateescape`) y fallan al imprimirse.
+- (2026-12-29) Para SH-7, de SH-6 (`src/gvsh/diagnosis/`):
+  - En `/tmp`, el sitio de verdad es el menor entre `available` y `quota-limit` menos `quota-used`: en la Deck la cuota
+    es de 6,2 GB y el sistema de archivos, de 7,8 (`quotactl_fd` y `statvfs`, 2026-12-29).
+  - El porcentaje de `df` es `used / (used + available)`, no `used / total`: hay bloques reservados.
+  - Las unidades fallidas salen una a una (74 en la Deck, `systemctl --failed`, 2026-12-29): hay que agruparlas.
+  - Una lectura ilegible no siempre es una alarma: antes de Linux 5.14 la cuota de `/tmp` lo es siempre, y las unidades
+    de usuario lo son fuera de una sesión (sin `XDG_RUNTIME_DIR` ni el bus de usuario).
 - (2026-12-29) Para SH-10: ningún test cubre el empaquetado (el punto de entrada y que el wheel lleve `locales/*.json`).
 
 ## Decidido

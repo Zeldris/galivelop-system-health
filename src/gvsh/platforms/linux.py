@@ -1,25 +1,33 @@
 """Adapter for any Linux: reads /proc and /sys under a root, which tests point at a simulated machine."""
 
+import json
 import os
 import re
-import shlex
 import stat
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from typing import TypeVar
 
+from gvsh.platforms.host import Host
 from gvsh.platforms.model import (
     Answer,
     Battery,
     Capability,
+    FailedUnits,
+    Kernel,
     Layer,
     Listing,
     Memory,
     Mount,
+    Quota,
     ReadError,
     Reason,
+    Space,
     System,
     Temperature,
 )
+
+T = TypeVar("T")
 
 OS_RELEASE = ("/etc/os-release", "/usr/lib/os-release")
 KERNEL = "/proc/sys/kernel/osrelease"
@@ -30,6 +38,13 @@ POWER_SUPPLY = "/sys/class/power_supply"
 MMC_HOSTS = "/sys/class/mmc_host"
 SYS_CLASS = "/sys/class"
 SYSTEMD_RUNTIME = "/run/systemd/system"
+TEMPORARY = "/tmp"
+FAILED_UNITS = {
+    "system": ("systemctl", "list-units", "--failed", "--output=json", "--no-pager"),
+    "user": ("systemctl", "--user", "list-units", "--failed", "--output=json", "--no-pager"),
+}
+# Read-only images are full by nature.
+IMAGES = ("squashfs", "erofs", "iso9660")
 MEMORY_KEYS = ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree")
 
 
@@ -43,6 +58,22 @@ def _unescape(field: str) -> str:
     raw = field.encode("utf-8", "surrogateescape")
     raw = re.sub(rb"\\([0-3][0-7]{2})", lambda match: bytes([int(match[1], 8)]), raw)
     return raw.decode("utf-8", "surrogateescape")
+
+
+def _unquote(text: str) -> str | None:
+    """The value of an os-release assignment, quoted as in a shell; None if it is not a single word."""
+    words = []
+    position = 0
+    for piece in re.finditer(r""""((?:[^"\\]|\\.)*)"|'([^']*)'|\\(.)|([^\s"'\\]+)""", text):
+        if piece.start() != position:
+            return None
+        position = piece.end()
+        double, single, escaped, bare = piece.groups()
+        if double is not None:
+            words.append(re.sub(r'\\(["$`\\])', r"\1", double))
+        else:
+            words.append(single or escaped or bare or "")
+    return "".join(words) if position == len(text) else None
 
 
 def _any(answers: Iterable[Answer]) -> Answer:
@@ -61,13 +92,16 @@ def _listed(listing: Listing) -> Answer:
 
 
 class Linux:
-    """A Linux machine seen from `root`; `environ` gives PATH and HOME."""
+    """A Linux machine seen from `root`; `environ` gives PATH and HOME, and `host` what is not in a file."""
 
     name = "linux"
     rootfs_survives = Answer.UNKNOWN
 
-    def __init__(self, root: Path = Path("/"), environ: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self, root: Path = Path("/"), environ: Mapping[str, str] | None = None, host: Host | None = None
+    ) -> None:
         self._root = Path(root)
+        self._host = Host(self._root) if host is None else host
         self._environ = os.environ if environ is None else environ
 
     def capabilities(self) -> Mapping[Capability, Answer]:
@@ -81,7 +115,8 @@ class Linux:
             Capability.STEAM: self._steam(),
             Capability.SYSTEMD: self._probe(SYSTEMD_RUNTIME, lambda _, info: stat.S_ISDIR(info.st_mode)),
             Capability.FLATPAK: self._executable("flatpak"),
-            Capability.CONTAINERS: self._executable("podman", "distrobox", "docker"),
+            # distrobox alone cannot run one: it needs an engine.
+            Capability.CONTAINERS: self._executable("podman", "docker"),
         }
 
     def layers(self) -> Mapping[Layer, Answer]:
@@ -102,8 +137,8 @@ class Linux:
         return layers
 
     def system(self) -> System:
-        """The operating system and kernel; raises ReadError."""
-        release = self._os_release()
+        """The operating system; raises ReadError."""
+        release, source = self._os_release()
         return System(
             id=self._id(release),
             # NAME's default in the os-release format.
@@ -111,12 +146,16 @@ class Linux:
             version=release.get("VERSION_ID"),
             variant=release.get("VARIANT_ID"),
             build=release.get("BUILD_ID"),
-            kernel=self._value(KERNEL),
+            source=source,
         )
+
+    def kernel(self) -> Kernel:
+        """The running kernel; raises ReadError."""
+        return Kernel(self._value(KERNEL), KERNEL)
 
     def system_id(self) -> str:
         """The distribution, from os-release alone; raises ReadError."""
-        return self._id(self._os_release())
+        return self._id(self._os_release()[0])
 
     @staticmethod
     def _id(release: Mapping[str, str]) -> str:
@@ -134,10 +173,10 @@ class Linux:
             if len(parts) != 2 or parts[1] != "kB" or not (parts[0].isascii() and parts[0].isdigit()):
                 raise ReadError(MEMINFO, Reason.MALFORMED)
             sizes.append(int(parts[0]) * 1024)
-        return Memory(*sizes)
+        return Memory(*sizes, source=MEMINFO)
 
     def mounts(self) -> tuple[Mount, ...]:
-        """Mounts in the kernel's order: when a target repeats, the last one is the visible one."""
+        """The visible mounts, in the kernel's order: none that another one covers, at its target or above."""
         mounts = []
         # Split on the kernel's separators only: a path may hold other Unicode spaces and line breaks.
         for line in self._read(MOUNTINFO).split("\n"):
@@ -150,7 +189,11 @@ class Linux:
                 fstype, source, super_options = fields[separator + 1 : separator + 4]
             except ValueError:
                 raise ReadError(MOUNTINFO, Reason.MALFORMED) from None
-            mounts.append(
+            if not all(number.isascii() and number.isdigit() for number in fields[:2]):
+                raise ReadError(MOUNTINFO, Reason.MALFORMED)
+            mounts.append((
+                int(fields[0]),
+                int(fields[1]),
                 Mount(
                     target=_unescape(fields[4]),
                     source=_unescape(source),
@@ -158,9 +201,83 @@ class Linux:
                     device=fields[2],
                     subtree=_unescape(fields[3]),
                     read_only="ro" in fields[5].split(",") or "ro" in super_options.split(","),
-                )
-            )
-        return tuple(mounts)
+                ),
+            ))
+        return self._visible(mounts)
+
+    @staticmethod
+    def _visible(mounts: list[tuple[int, int, Mount]]) -> tuple[Mount, ...]:
+        """Those of these (id, parent id, mount) that a walk to their own target ends on.
+
+        Ids and list order say nothing about which covers which: only the parents do.
+        """
+        listed = {number for number, _, _ in mounts}
+        index = {}
+        for number, parent, mount in mounts:
+            above = parent if parent in listed and parent != number else None
+            index[above, mount.target] = number, mount
+
+        def reached(target: str) -> Mount | None:
+            parts = target.split("/")
+            prefixes = ["/"] + ["/".join(parts[:end]) for end in range(2, len(parts) + 1) if target != "/"]
+            current, found = None, None
+            for prefix in prefixes:
+                while (current, prefix) in index:
+                    current, found = index[current, prefix]
+            return found
+
+        return tuple(mount for _, _, mount in mounts if reached(mount.target) is mount)
+
+    def disks(self) -> Listing[Space]:
+        """The mounted disks, each once however many times it is mounted, `/` first; raises ReadError.
+
+        A mount counts by its source, so an automount still waiting or a network share is never touched; ZFS,
+        whose sources are dataset names, counts by its type. `/` always counts: in a container its source is not a
+        device. A disk answers at the first of its targets that can be asked.
+        """
+        mounts = self.mounts()
+        chosen: dict[str, list[str]] = {}
+        for mount in sorted(mounts, key=lambda mount: (mount.target != "/", mount.subtree != "/")):
+            disk = mount.fstype == "zfs" or (mount.source.startswith("/dev/") and mount.fstype not in IMAGES)
+            # "fuse" and "fuse.*" are programs; "fuseblk" is a disk.
+            if mount.target == "/" or (disk and mount.fstype.partition(".")[0] != "fuse"):
+                chosen.setdefault(mount.device, []).append(mount.target)
+        disks = list(chosen.values())
+        if all(mount.target != "/" for mount in mounts):
+            disks.insert(0, ["/"])
+        items = []
+        problems = []
+        for targets in disks:
+            failed = []
+            for target in targets:
+                try:
+                    items.append(self._space(target))
+                    break
+                except ReadError as error:
+                    failed.append(error)
+            else:
+                problems.append(failed[0])
+        return Listing(tuple(items), tuple(problems))
+
+    def temporary(self) -> Space:
+        """The room of /tmp, a filesystem of its own or not; raises ReadError."""
+        return self._space(TEMPORARY)
+
+    def temporary_quota(self) -> Quota | None:
+        """This user's quota in /tmp, None without one; raises ReadError."""
+        quota = self._ask(TEMPORARY, lambda: self._host.quota(TEMPORARY))
+        return None if quota is None else Quota(TEMPORARY, *quota)
+
+    def _space(self, target: str) -> Space:
+        found = self._ask(target, lambda: self._host.space(target))
+        return Space(
+            target=target,
+            total=found.f_blocks * found.f_frsize,
+            used=(found.f_blocks - found.f_bfree) * found.f_frsize,
+            available=found.f_bavail * found.f_frsize,
+            inodes_total=found.f_files,
+            inodes_available=found.f_favail,
+        )
 
     def temperatures(self) -> Listing[Temperature]:
         """The temperature sensors, by chip and number."""
@@ -177,7 +294,7 @@ class Linux:
                 continue
             label = self._optional(f"{chip}/{sensor}_label", problems)
             critical = self._degrees(f"{chip}/{sensor}_crit", problems)
-            items.append(Temperature(names[chip], label or sensor, celsius, critical))
+            items.append(Temperature(names[chip], label or sensor, celsius, critical, f"{chip}/{sensor}_input"))
         return Listing(tuple(items), tuple(problems))
 
     def batteries(self) -> Listing[Battery]:
@@ -196,10 +313,36 @@ class Linux:
                     # Whose battery it is stays unknown.
                     problems.append(error)
                     continue
+            noted = len(problems)
+            # Without the file the battery is there; a bay without its battery says 0.
+            if self._number(f"{supply}/present", problems) == 0 or len(problems) > noted:
+                continue
             status = self._optional(f"{supply}/status", problems, required=True)
             percent = self._number(f"{supply}/capacity", problems)
-            items.append(Battery(name, status or "", percent, self._health(supply, problems)))
+            items.append(Battery(name, status or "", percent, self._health(supply, problems), supply))
         return Listing(tuple(items), tuple(problems))
+
+    def failed_units(self) -> Listing[FailedUnits]:
+        """The failed systemd units: one item for the machine and one for this user."""
+        items = []
+        problems = []
+        for manager, command in FAILED_UNITS.items():
+            source = " ".join(command)
+            try:
+                items.append(FailedUnits(manager, self._unit_names(source, command), source))
+            except ReadError as error:
+                problems.append(error)
+        return Listing(tuple(items), tuple(problems))
+
+    def _unit_names(self, source: str, command: tuple[str, ...]) -> tuple[str, ...]:
+        output = self._ask(source, lambda: self._host.run(*command))
+        try:
+            names = tuple(unit["unit"] for unit in json.loads(output))
+        except (ValueError, TypeError, KeyError):
+            raise ReadError(source, Reason.MALFORMED) from None
+        if not all(isinstance(name, str) for name in names):
+            raise ReadError(source, Reason.MALFORMED)
+        return names
 
     def _faulty(self, source: str, problems: list[ReadError]) -> bool:
         """Whether the sensor declares a fault or its fault file cannot be read; the reason goes to `problems`."""
@@ -290,10 +433,15 @@ class Linux:
     def _path(self, source: str) -> Path:
         return self._root / source.lstrip("/")
 
-    def _access(self, source: str, read: Callable[[Path], object]) -> object:
+    def _access(self, source: str, read: Callable[[Path], T]) -> T:
         """`read` applied to the path of `source`, with OSError turned into ReadError."""
+        return self._ask(source, lambda: read(self._path(source)))
+
+    @staticmethod
+    def _ask(source: str, read: Callable[[], T]) -> T:
+        """What `read` gives, with OSError turned into a ReadError of `source`."""
         try:
-            return read(self._path(source))
+            return read()
         except FileNotFoundError:
             raise ReadError(source, Reason.MISSING) from None
         except PermissionError:
@@ -347,7 +495,8 @@ class Linux:
         millidegrees = self._number(source, problems, required)
         return None if millidegrees is None else millidegrees / 1000
 
-    def _os_release(self) -> dict[str, str]:
+    def _os_release(self) -> tuple[dict[str, str], str]:
+        """The assignments of os-release and the file they come from."""
         source, fallback = OS_RELEASE
         try:
             text = self._read(source)
@@ -362,12 +511,8 @@ class Linux:
             if not line or line.startswith("#"):
                 continue
             key, equals, quoted = line.partition("=")
-            try:
-                words = shlex.split(quoted)
-            except ValueError:
-                words = None
-            # An unquoted space makes two words, which is not an assignment.
-            if not equals or not key.isidentifier() or words is None or len(words) > 1:
+            value = _unquote(quoted)
+            if not equals or not key.isidentifier() or value is None:
                 raise ReadError(source, Reason.MALFORMED)
-            values[key] = words[0] if words else ""
-        return values
+            values[key] = value
+        return values, source
