@@ -277,9 +277,9 @@ class SpaceTest(MachineCase):
             self.assertEqual(listing.problems, ())
             # Neither the automount nor the second mount of /home's disk.
             self.assertEqual(listing.items, (
-                Space("/", 1000 * 4096, 700 * 4096, 200 * 4096, 0, 0),
-                Space("/home", 50000 * 4096, 39000 * 4096, 10000 * 4096, 4000, 3000),
-                Space("/run/media/user/card", 30000 * 4096, 10000 * 4096, 20000 * 4096, 2000, 1900),
+                Space("/", 1000 * 4096, 700 * 4096, 200 * 4096, 0, 0, True),
+                Space("/home", 50000 * 4096, 39000 * 4096, 10000 * 4096, 4000, 3000, False),
+                Space("/run/media/user/card", 30000 * 4096, 10000 * 4096, 20000 * 4096, 2000, 1900, False),
             ))
 
         self.on(steam_deck(), check, host=deck_host())
@@ -309,6 +309,34 @@ class SpaceTest(MachineCase):
         self.targets("2 1 8:1 / /x rw - ext4 /dev/sda1 rw\n", ["/", "/x"])
         self.targets(
             "2 1 0:20 /@home /home rw - btrfs /dev/a rw\n1 0 0:20 /@ / rw - btrfs /dev/a rw\n", ["/"])
+
+    def test_read_only_only_if_every_mount_is(self):
+        root = "1 0 8:1 / / {} - ext4 /dev/a rw\n"
+        home = "2 1 8:1 /home /home {} - ext4 /dev/a rw\n"
+        size = (9, 5, 4, 0, 0)
+        cases = [
+            # (options of /, options of /home, targets that statvfs calls read-only): read-only
+            (("ro", "rw", ("/",)), False),
+            (("rw", "ro", ()), False),
+            (("ro", "ro", ()), True),
+        ]
+        for (first, second, flagged), expected in cases:
+            with self.subTest(root=first, home=second):
+                files = {"proc/self/mountinfo": root.format(first) + home.format(second)}
+                host = SimulatedHost({"/": size, "/home": size}, read_only=flagged)
+                self.on(files, lambda p: self.assertEqual(
+                    [(space.target, space.read_only) for space in p.disks().items], [("/", expected)]), host=host)
+
+    def test_statvfs_says_what_no_mount_does(self):
+        size = (9, 5, 4, 0, 0)
+        host = SimulatedHost({"/": size, "/x": size, "/tmp": size}, read_only=("/", "/tmp"))
+        files = {"proc/self/mountinfo": "2 1 8:1 / /x rw - ext4 /dev/a rw\n"}
+
+        def check(platform):
+            self.assertEqual([(s.target, s.read_only) for s in platform.disks().items], [("/", True), ("/x", False)])
+            self.assertTrue(platform.temporary().read_only)
+
+        self.on(files, check, host=host)
 
     def test_a_disk_answers_at_any_of_its_targets(self):
         files = {"proc/self/mountinfo": (
@@ -349,7 +377,7 @@ class SpaceTest(MachineCase):
 
     def test_temporary(self):
         def check(platform):
-            self.assertEqual(platform.temporary(), Space("/tmp", 2000 * 4096, 500 * 4096, 1500 * 4096, 900, 800))
+            self.assertEqual(platform.temporary(), Space("/tmp", 2000 * 4096, 500 * 4096, 1500 * 4096, 900, 800, False))
             self.assertEqual(platform.temporary_quota(), Quota("/tmp", 6000000, 2048000))
 
         self.on(steam_deck(), check, host=deck_host())

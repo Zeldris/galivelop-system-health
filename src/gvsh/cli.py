@@ -1,17 +1,21 @@
 """Command line of gvsh.
 
 argparse's own strings are not translated by it, so every one that can reach a person is replaced here: the usage
-prefix (formatter), the options heading and the help of `-h` (own group and option) and the errors
-(`exit_on_error=False`, and `error` for those that argparse reports through it anyway).
+prefix (formatter), the headings and the help of `-h` (own groups and option) and the errors (`exit_on_error=False`,
+and `error` for those that argparse reports through it anyway).
 """
 
 import argparse
 import functools
+import json
 import shlex
 import sys
 from collections.abc import Sequence
 
 from gvsh import __version__
+from gvsh.check import render
+from gvsh.diagnosis import document, examine
+from gvsh.platforms import detect
 from gvsh.texts import SUPPORTED, Texts, choose_language
 
 USAGE_ERROR = 2
@@ -28,6 +32,8 @@ class _Parser(argparse.ArgumentParser):
         super().__init__(*args, **kwargs)
         # Option name, as ArgumentError gives it -> catalog key of the only thing that can be wrong with it.
         self.option_problems: dict[str, str] = {}
+        # Python 3.14 colours the usage by looking at stdout, and here it can go to stderr.
+        self.color = False
 
     def error(self, message: str) -> None:
         # `message` is in English, so it is not shown.
@@ -44,25 +50,36 @@ class _Formatter(argparse.HelpFormatter):
         super().add_usage(usage, actions, groups, prefix)
 
 
-def _build_parser(texts: Texts) -> _Parser:
-    parser = _Parser(
-        prog="gvsh",
-        description=texts("cli.description"),
-        add_help=False,
-        allow_abbrev=False,
-        formatter_class=functools.partial(_Formatter, usage_prefix=texts("cli.usage_prefix")),
+def _build_parser(texts: Texts) -> tuple[_Parser, dict[str, _Parser]]:
+    """The parser of gvsh and those of its commands, by name."""
+    settings = {
+        "add_help": False,
+        "allow_abbrev": False,
+        "formatter_class": functools.partial(_Formatter, usage_prefix=texts("cli.usage_prefix")),
+    }
+    parser = _Parser(prog="gvsh", description=texts("cli.description"), **settings)
+    commands = parser.add_subparsers(dest="command", title=texts("cli.commands_heading"))
+    check = commands.add_parser(
+        "check", help=texts("cli.check_help"), description=texts("cli.check_help"), **settings
     )
-    options = parser.add_argument_group(texts("cli.options_heading"))
-    flags = (
-        options.add_argument("-h", "--help", action="store_true", help=texts("cli.help_help")),
-        options.add_argument("--version", action="store_true", help=texts("cli.version_help")),
-    )
-    language = options.add_argument("--lang", metavar="{%s}" % ",".join(SUPPORTED), help=texts("cli.lang_help"))
-    for flag in flags:
-        parser.option_problems["/".join(flag.option_strings)] = "cli.takes_no_value"
-    parser.option_problems["/".join(language.option_strings)] = "cli.needs_value"
-    # Subcommands are registered here (add_subparsers), with their texts from the catalogs.
-    return parser
+
+    def add_options(target: _Parser, flags: dict[str, str], **defaults: str) -> None:
+        """`flags` (without a value) and the options of every command: name -> catalog key of the help."""
+        options = target.add_argument_group(texts("cli.options_heading"))
+        help_ = options.add_argument("-h", "--help", action="store_true", help=texts("cli.help_help"), **defaults)
+        actions = [help_, *(options.add_argument(f, action="store_true", help=texts(k)) for f, k in flags.items())]
+        language = options.add_argument(
+            "--lang", metavar="{%s}" % ",".join(SUPPORTED), help=texts("cli.lang_help"), **defaults
+        )
+        # In the main parser, which is where the errors of a command end up.
+        for action in actions:
+            parser.option_problems["/".join(action.option_strings)] = "cli.takes_no_value"
+        parser.option_problems["/".join(language.option_strings)] = "cli.needs_value"
+
+    add_options(parser, {"--version": "cli.version_help"})
+    # Without SUPPRESS, the default of the command would replace what was given before its name.
+    add_options(check, {"--json": "cli.json_help"}, default=argparse.SUPPRESS)
+    return parser, commands.choices
 
 
 def _requested_language(argv: Sequence[str]) -> str | None:
@@ -80,8 +97,14 @@ def _requested_language(argv: Sequence[str]) -> str | None:
 
 def _usage_error(parser: _Parser, texts: Texts, message: str) -> int:
     sys.stderr.write(parser.format_usage())
-    print(texts("cli.error", prog=parser.prog, message=message), file=sys.stderr)
+    print(texts("cli.error", prog="gvsh", message=message), file=sys.stderr)
     return USAGE_ERROR
+
+
+def _check(texts: Texts, as_json: bool) -> None:
+    report = examine(detect())
+    # Only ASCII in JSON: the escapes of an output that cannot encode a character would not be valid there.
+    print(json.dumps(document(report), indent=2, allow_nan=False) if as_json else render(report, texts))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -91,23 +114,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     texts = Texts(choose_language(_requested_language(argv)))
-    parser = _build_parser(texts)
+    parser, commands = _build_parser(texts)
     try:
         args, unknown = parser.parse_known_args(argv)
     except (argparse.ArgumentError, _UsageError) as error:
         name = getattr(error, "argument_name", None)
         if name in parser.option_problems:
             message = texts(parser.option_problems[name], option=name)
+        elif name == "command":
+            message = texts("cli.unknown_command", args=shlex.join(argv), choices=", ".join(commands))
         else:
             message = texts("cli.invalid_command_line", args=shlex.join(argv))
         return _usage_error(parser, texts, message)
+    current = commands.get(args.command, parser)
     if args.lang is not None and args.lang not in SUPPORTED:
         message = texts("cli.invalid_language", value=repr(args.lang), choices=", ".join(SUPPORTED))
-        return _usage_error(parser, texts, message)
+        return _usage_error(current, texts, message)
     if unknown:
-        return _usage_error(parser, texts, texts("cli.unrecognized_arguments", args=shlex.join(unknown)))
-    if args.version and not args.help:
-        print(f"{parser.prog} {__version__}")
+        return _usage_error(current, texts, texts("cli.unrecognized_arguments", args=shlex.join(unknown)))
+    if args.help or (args.command is None and not args.version):
+        current.print_help()
+    elif args.version:
+        print(f"gvsh {__version__}")
     else:
-        parser.print_help()
+        _check(texts, args.json)
     return 0

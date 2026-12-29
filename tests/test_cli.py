@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -12,6 +13,8 @@ from unittest import mock
 
 from gvsh import __version__
 from gvsh.cli import main
+from gvsh.platforms.steamos import SteamOS
+from tests.machines import ENVIRON, build, deck_host, steam_deck
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 
@@ -61,6 +64,24 @@ class HelpTest(unittest.TestCase):
                 with self.subTest(language=language, argv=argv):
                     self.assert_help(language, run(*argv, "--lang", language))
 
+    def test_help_of_a_command(self):
+        for argv in (("check", "-h"), ("check", "--help", "--json"), ("--help", "check")):
+            with self.subTest(argv=argv):
+                code, out, err = run(*argv, "--lang", "es")
+                self.assertEqual((code, err), (0, ""))
+                for fragment in ("uso: gvsh check [-h]", "sin cambiar nada", "opciones:", "--json"):
+                    self.assertIn(fragment, out)
+
+    def test_last_language_wins(self):
+        self.assert_help("es", run("--lang", "en", "--lang", "es"))
+        self.assertIn("uso: gvsh check", run("--lang", "en", "check", "-h", "--lang", "es")[1])
+        self.assertIn("uso: gvsh check", run("--lang", "es", "check", "-h", LANG="en_US")[1])
+
+    def test_language_after_the_end_of_options(self):
+        code, _, err = run("--", "--lang", "en", LANG="es_ES")
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("uso: gvsh"), err)
+
     def test_language_from_environment(self):
         self.assert_help("es", run("--help", LANG="es_ES.UTF-8"))
         self.assert_help("en", run("--help", LANG="C"))
@@ -91,8 +112,8 @@ class UsageErrorTest(unittest.TestCase):
         cases = [
             (("--nope",), "gvsh: error de uso: argumentos no reconocidos: --nope",
              "gvsh: error: unrecognized arguments: --nope"),
-            (("extra", "--version"), "gvsh: error de uso: argumentos no reconocidos: extra",
-             "gvsh: error: unrecognized arguments: extra"),
+            (("extra", "--version"), "gvsh: error de uso: orden no reconocida: extra --version (hay: check)",
+             "gvsh: error: unknown command: extra --version (choose from: check)"),
             (("--vers",), "gvsh: error de uso: argumentos no reconocidos: --vers",
              "gvsh: error: unrecognized arguments: --vers"),
         ]
@@ -119,8 +140,26 @@ class UsageErrorTest(unittest.TestCase):
                 self.assert_usage_error(argv, "usage: gvsh", f"gvsh: error: {english}")
 
     def test_empty_argument_is_visible(self):
-        self.assert_usage_error(("",), "uso: gvsh", "gvsh: error de uso: argumentos no reconocidos: ''", LANG="es_ES")
-        self.assert_usage_error(("", "a b"), "usage: gvsh", "gvsh: error: unrecognized arguments: '' 'a b'")
+        self.assert_usage_error(
+            ("",), "uso: gvsh", "gvsh: error de uso: orden no reconocida: '' (hay: check)", LANG="es_ES"
+        )
+        self.assert_usage_error(
+            ("check", "", "a b"), "usage: gvsh check", "gvsh: error: unrecognized arguments: '' 'a b'"
+        )
+
+    def test_in_a_command(self):
+        self.assert_usage_error(("check", "--lang"), "usage: gvsh", "gvsh: error: option --lang needs a value")
+        self.assert_usage_error(("check", "--json=1"), "usage: gvsh", "gvsh: error: option --json takes no value")
+        self.assert_usage_error(
+            ("check", "--lang", "fr"),
+            "usage: gvsh check",
+            "gvsh: error: invalid value for --lang: 'fr' (choose from: es, en)",
+        )
+
+    def test_no_colour(self):
+        # Python 3.14 decides by stdout, or by this variable.
+        _, out, err = run("--nope", FORCE_COLOR="1")
+        self.assertNotIn("\x1b", out + err)
 
     def test_error_reported_through_error_method(self):
         def reject(parser, args=None, namespace=None):
@@ -149,6 +188,29 @@ class UsageErrorTest(unittest.TestCase):
         )
 
 
+class CheckTest(unittest.TestCase):
+    def check(self, *argv, **environ):
+        """The output of `gvsh check` on the simulated Deck, which has no findings but one failed unit."""
+        deck = SteamOS(build(self, steam_deck()), ENVIRON, deck_host())
+        with mock.patch("gvsh.cli.detect", return_value=deck):
+            code, out, err = run("check", *argv, **environ)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_text(self):
+        self.assertTrue(self.check(LANG="es_ES").startswith("AVISO: unidades de systemd fallidas en el sistema: 1."))
+        self.assertTrue(self.check(LANG="en_US").startswith("WARNING: failed systemd units in the system: 1."))
+
+    def test_json_is_not_translated(self):
+        documents = [json.loads(self.check("--json", "--lang", language)) for language in ("es", "en")]
+        for document in documents:
+            self.assertEqual(document["kind"], "gvsh.report/0")
+            self.assertEqual([finding["rule"] for finding in document["findings"]], ["failed-units"])
+            for reading in [document, *document["readings"]]:
+                del reading["at"]
+        self.assertEqual(*documents)
+
+
 class SmokeTest(unittest.TestCase):
     def run_process(self, *argv, **environ):
         return subprocess.run(
@@ -168,6 +230,11 @@ class SmokeTest(unittest.TestCase):
         done = self.run_process("--nope", GVSH_LANG="en", PYTHONIOENCODING="utf-8")
         self.assertEqual((done.returncode, done.stdout), (2, ""))
         self.assertIn("gvsh: error: unrecognized arguments: --nope", done.stderr)
+
+    def test_check_on_the_real_machine(self):
+        done = self.run_process("check", "--json", PATH=os.environ.get("PATH", ""), PYTHONIOENCODING="ascii")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(json.loads(done.stdout)["kind"], "gvsh.report/0")
 
     def test_output_without_accents(self):
         done = self.run_process(GVSH_LANG="es", PYTHONIOENCODING="ascii")

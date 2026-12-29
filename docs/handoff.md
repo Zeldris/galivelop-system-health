@@ -8,29 +8,30 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-6-sondas`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-6 terminada y revisada; falta fusionar su PR a `version/0.1.0`. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
-| **Último punto estable** | el commit de los arreglos de la revisión de SH-6, con el check en verde |
-| **Siguiente paso** | fusionar el PR de SH-6 en `version/0.1.0` con el CI en verde. Después, SH-7 (reglas, hallazgos y `gvsh check`) en `claude/sh-7-<tema>`, que sale de `version/0.1.0`; antes, leer lo que [pendientes](records/pending.md) deja para SH-7 |
+| **Rama** | `claude/sh-7-reglas`, que sale de `version/0.1.0` y vuelve a ella por PR |
+| **Fase / tarea** | `0.1` «Ver»: SH-7 programada y revisada, falta fusionar su PR. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Último punto estable** | la fusión del PR #7 en `version/0.1.0`, con el CI en verde |
+| **Siguiente paso** | fusionar el PR de SH-7 en `version/0.1.0` con el CI en verde. Después, SH-8: zonas y `gvsh space`, en su rama |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
 
 `version/0.1.0`: el paquete `gvsh` con su ayuda en es/en, los tests y el CI de Python 3.10 a 3.15; la plataforma, con
-los adaptadores `steamos` y `linux`; las sondas y lecturas de `gvsh.diagnosis`.
+los adaptadores `steamos` y `linux`; las sondas y lecturas de `gvsh.diagnosis`; `gvsh check`,
+con las reglas de `catalogs/rules.json` y el informe `gvsh.report/0`.
 
 ## Hecho (5 últimas)
 
-1. 2026-12-29 — SH-6: `gvsh.diagnosis`, con ocho sondas y sus lecturas, y `platforms/host.py` para lo que no es un
+1. 2026-12-29 — SH-7: `gvsh check`, con nueve reglas cuyos umbrales están en un catálogo, y `gvsh.report/0`, con su esquema
+   validado por `gart`. Un disco de solo lectura no da aviso, y lo que no se puede leer o juzgar se
+   dice con su motivo. Revisión: seis hallazgos arreglados y dos leves en pendientes.
+2. 2026-12-29 — SH-6: `gvsh.diagnosis`, con ocho sondas y sus lecturas, y `platforms/host.py` para lo que no es un
    archivo (espacio, cuota y `systemctl`). Revisión: seis hallazgos arreglados.
-2. 2026-12-29 — SH-5: `gvsh.platforms`, con capacidades que responden sí, no o «no se sabe», y máquinas simuladas en
+3. 2026-12-29 — SH-5: `gvsh.platforms`, con capacidades que responden sí, no o «no se sabe», y máquinas simuladas en
    `tests/machines.py`. Revisión: cinco hallazgos arreglados y seis leves en pendientes.
-3. 2026-12-29 — SH-4: esqueleto de `gvsh`, sin dependencias. Revisión: dos hallazgos arreglados y el resto en pendientes.
-4. 2026-12-29 — cierre de la `0.0`: [retro](records/retro-2026-12-29-cierre-0-0.md) aprobada entera. Los commits llevan
+4. 2026-12-29 — SH-4: esqueleto de `gvsh`, sin dependencias. Revisión: dos hallazgos arreglados y el resto en pendientes.
+5. 2026-12-29 — cierre de la `0.0`: [retro](records/retro-2026-12-29-cierre-0-0.md) aprobada entera. Los commits llevan
    `Refs: SH-<n>` (`commitRefs`) y la marca de revisión exige la retro decidida (`requireRetro`).
-5. 2026-12-28 — SH-3: alta en `gvsd` y aviso a los repos del mapa: runtime `A-6q2zrq`, models `A-wn1be8`, marketplace
-   `A-khj6f5`, terminal `A-0tn6pw`, watch `A-252mte`, developer `A-dr65xk`, ade `A-q2qt8n`, gart `A-kdkhxt`, shared-dealer
-   `A-pv20ra`, image `A-40kvde`, voice `A-sx234f`, music `A-z109tk`, video `A-9v011s`, anime `A-93tcgd`.
 
 ## Pendiente
 

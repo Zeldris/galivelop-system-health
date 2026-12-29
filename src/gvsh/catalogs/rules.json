@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "rules": [
+    {"id": "tmp-space", "probe": "tmp", "metric": "space-used", "warning": 80, "critical": 95},
+    {"id": "tmp-inodes", "probe": "tmp", "metric": "inodes-used", "warning": 80, "critical": 95},
+    {"id": "disk-space", "probe": "disk", "metric": "space-used", "warning": 85, "critical": 95},
+    {"id": "disk-inodes", "probe": "disk", "metric": "inodes-used", "warning": 85, "critical": 95},
+    {"id": "memory", "probe": "memory", "metric": "memory-used", "warning": 85, "critical": 95},
+    {"id": "swap", "probe": "swap", "metric": "swap-used", "warning": 80},
+    {"id": "temperature", "probe": "temperature", "metric": "margin-to-limit", "warning": 5, "critical": 0},
+    {"id": "battery-health", "probe": "battery", "metric": "battery-health", "info": 80, "warning": 60},
+    {"id": "failed-units", "probe": "services", "metric": "failed-units", "warning": 1}
+  ]
+}

@@ -37,13 +37,14 @@ class SimulatedHost(Host):
     """A host that never asks the real machine: any answer may be an OSError, which is raised.
 
     `spaces` maps a target to its blocks of 4 KiB (total, free, available) and its inodes (total, available); a
-    target that is not there does not exist. `failed` maps "system" and "user" to the output of systemctl.
+    target that is not there does not exist, and one in `read_only` cannot be written. `failed` maps "system" and "user" to the output of systemctl.
     """
 
-    def __init__(self, spaces=None, quota=None, failed=None) -> None:
+    def __init__(self, spaces=None, quota=None, failed=None, read_only=()) -> None:
         self.spaces = spaces or {}
         self.answer = quota
         self.failed = failed or {}
+        self.read_only = read_only
         self.asked: list[str] = []
 
     def space(self, target):
@@ -52,7 +53,13 @@ class SimulatedHost(Host):
             self.spaces.get(target, failure(errno.ENOENT))
         )
         return SimpleNamespace(
-            f_frsize=4096, f_blocks=blocks, f_bfree=free, f_bavail=available, f_files=inodes, f_favail=inodes_available
+            f_frsize=4096,
+            f_blocks=blocks,
+            f_bfree=free,
+            f_bavail=available,
+            f_files=inodes,
+            f_favail=inodes_available,
+            f_flag=os.ST_RDONLY if target in self.read_only else 0,
         )
 
     def quota(self, target):
@@ -168,7 +175,7 @@ def steam_deck() -> dict[str, str | None]:
 
 
 def deck_host() -> SimulatedHost:
-    """The Deck's answers: `/` on btrfs, without inodes; a quota in /tmp smaller than its size; one failed unit."""
+    """The Deck's answers: `/` read-only on btrfs, without inodes; a quota in /tmp smaller than its size; one failed unit."""
     return SimulatedHost(
         spaces={
             "/": (1000, 300, 200, 0, 0),
@@ -178,6 +185,7 @@ def deck_host() -> SimulatedHost:
         },
         quota=(6000000, 2048000),
         failed={"system": units("example.service"), "user": units()},
+        read_only=("/",),
     )
 
 

@@ -233,7 +233,8 @@ class Linux:
 
         A mount counts by its source, so an automount still waiting or a network share is never touched; ZFS,
         whose sources are dataset names, counts by its type. `/` always counts: in a container its source is not a
-        device. A disk answers at the first of its targets that can be asked.
+        device. A disk answers at the first of its targets that can be asked, and is read-only only if all of its
+        visible mounts are.
         """
         mounts = self.mounts()
         chosen: dict[str, list[str]] = {}
@@ -242,16 +243,19 @@ class Linux:
             # "fuse" and "fuse.*" are programs; "fuseblk" is a disk.
             if mount.target == "/" or (disk and mount.fstype.partition(".")[0] != "fuse"):
                 chosen.setdefault(mount.device, []).append(mount.target)
-        disks = list(chosen.values())
+        disks: list[tuple[str | None, list[str]]] = list(chosen.items())
         if all(mount.target != "/" for mount in mounts):
-            disks.insert(0, ["/"])
+            disks.insert(0, (None, ["/"]))
         items = []
         problems = []
-        for targets in disks:
+        for device, targets in disks:
+            flags = [mount.read_only for mount in mounts if mount.device == device]
+            # Without a mount to look at, what statvfs says of the target is all there is.
+            read_only = all(flags) if flags else None
             failed = []
             for target in targets:
                 try:
-                    items.append(self._space(target))
+                    items.append(self._space(target, read_only))
                     break
                 except ReadError as error:
                     failed.append(error)
@@ -268,7 +272,7 @@ class Linux:
         quota = self._ask(TEMPORARY, lambda: self._host.quota(TEMPORARY))
         return None if quota is None else Quota(TEMPORARY, *quota)
 
-    def _space(self, target: str) -> Space:
+    def _space(self, target: str, read_only: bool | None = None) -> Space:
         found = self._ask(target, lambda: self._host.space(target))
         return Space(
             target=target,
@@ -277,6 +281,7 @@ class Linux:
             available=found.f_bavail * found.f_frsize,
             inodes_total=found.f_files,
             inodes_available=found.f_favail,
+            read_only=bool(found.f_flag & os.ST_RDONLY) if read_only is None else read_only,
         )
 
     def temperatures(self) -> Listing[Temperature]:
