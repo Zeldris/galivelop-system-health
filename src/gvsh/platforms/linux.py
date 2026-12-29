@@ -21,6 +21,7 @@ from gvsh.platforms.model import (
     Listing,
     Memory,
     Mount,
+    Place,
     Quota,
     ReadError,
     Reason,
@@ -41,6 +42,11 @@ MMC_HOSTS = "/sys/class/mmc_host"
 SYS_CLASS = "/sys/class"
 SYSTEMD_RUNTIME = "/run/systemd/system"
 TEMPORARY = "/tmp"
+# IPv4 and IPv6; without the second one IPv6 is off.
+TCP_TABLES = ("/proc/net/tcp", "/proc/net/tcp6")
+# A socket of those tables: number, local address:port, remote one and state, in hexadecimal.
+TCP_SOCKET = re.compile(r"\s*\d+:\s+[0-9A-F]+:([0-9A-F]{4})\s+[0-9A-F]+:[0-9A-F]{4}\s+([0-9A-F]{2})(?:\s.*)?")
+TCP_LISTEN = "0A"
 FAILED_UNITS = {
     "system": ("systemctl", "list-units", "--failed", "--output=json", "--no-pager"),
     "user": ("systemctl", "--user", "list-units", "--failed", "--output=json", "--no-pager"),
@@ -53,6 +59,7 @@ PODMAN_DATABASE = f"{PODMAN_STORAGE}/db.sql"
 # leaves a process running: gvsh must not be that first use.
 PODMAN_ALIVE = "libpod/tmp/alive"
 PODMAN_USAGE = ("podman", "system", "df", "--format", "json")
+PODMAN_LIST = ("podman", "ps", "--all", "--format", "json")
 # It adds up every layer: 5.5 s for 14 GB on a Steam Deck (2026-12-29).
 PODMAN_SECONDS = 30
 PODMAN_KINDS = {"Images": "images", "Containers": "containers", "Local Volumes": "volumes"}
@@ -95,6 +102,10 @@ def _count(value: object) -> int:
     if type(value) is not int or value < 0:
         raise ValueError(value)
     return value
+
+
+def _runnable(path: Path, info: os.stat_result) -> bool:
+    return stat.S_ISREG(info.st_mode) and os.access(path, os.X_OK)
 
 
 def _any(answers: Iterable[Answer]) -> Answer:
@@ -313,11 +324,85 @@ class Linux:
         home = self._environ.get("HOME", "")
         if not os.path.isabs(home):
             raise ReadError("HOME", Reason.MISSING)
+        return self._real(home)
+
+    def _real(self, name: str) -> str:
+        """An absolute path of the machine without symbolic links."""
         root = os.path.realpath(self._root)
-        real = os.path.realpath(self._path(home))
+        real = os.path.realpath(self._path(name))
         # A link with an absolute target leaves the root of a simulated machine: the name it had is kept.
         inside = os.path.commonpath((root, real)) == root
-        return os.path.normpath("/" + os.path.relpath(real, root) if inside else home)
+        return os.path.normpath("/" + os.path.relpath(real, root) if inside else name)
+
+    def program(self, name: str, places: Sequence[str] = ()) -> str | None:
+        """The executable `name` in PATH or else in `places`; raises ReadError.
+
+        None says that it is in none of them: if one could not be looked into, that is an error instead.
+        """
+        directories = self._path_directories() + [place for place in places if os.path.isabs(place)]
+        if not directories:
+            raise ReadError("PATH", Reason.MISSING)
+        unread = None
+        for directory in directories:
+            source = f"{directory.rstrip('/')}/{name}"
+            answer = self._probe(source, _runnable)
+            if answer is Answer.YES:
+                return source
+            if answer is Answer.UNKNOWN and unread is None:
+                unread = source
+        if unread is not None:
+            # Asked again for the reason, which an Answer does not carry.
+            self._access(unread, os.stat)
+            raise ReadError(unread, Reason.FAILED)
+        return None
+
+    def place(self, path: str) -> Place:
+        """The room for a directory, there or not; raises ReadError.
+
+        A link that leads nowhere, as to a card that is not mounted, is MISSING: the room above it is not the one.
+        """
+        if not os.path.isabs(path):
+            raise ReadError(path, Reason.MISSING)
+        current, exists = self._root, True
+        for part in path.split("/"):
+            if not part:
+                continue
+            step = current / part
+            try:
+                info = self._ask(path, lambda: os.lstat(step))
+            except ReadError as error:
+                if error.reason is not Reason.MISSING:
+                    raise
+                exists = False
+                break
+            if stat.S_ISLNK(info.st_mode):
+                info = self._ask(path, lambda: os.stat(step))
+            if not stat.S_ISDIR(info.st_mode):
+                raise ReadError(path, Reason.FAILED)
+            current = step
+        real = self._real("/" + os.path.relpath(current, self._root))
+        return Place(real, exists, self._space(real))
+
+    def listening(self, port: int) -> bool:
+        """Whether something listens on this TCP port, on any address; raises ReadError."""
+        found = False
+        for source in TCP_TABLES:
+            try:
+                lines = self._read(source).split("\n")
+            except ReadError as error:
+                if source != TCP_TABLES[0] and error.reason is Reason.MISSING:
+                    continue
+                raise
+            if "local_address" not in lines[0]:
+                raise ReadError(source, Reason.MALFORMED)
+            for line in lines[1:]:
+                if not line:
+                    continue
+                socket = TCP_SOCKET.fullmatch(line)
+                if socket is None:
+                    raise ReadError(source, Reason.MALFORMED)
+                found = found or (socket[2] == TCP_LISTEN and int(socket[1], 16) == port)
+        return found
 
     def folder(self, path: str) -> Folder:
         """What is right in a directory; raises ReadError, also when it is a symbolic link (MISSING)."""
@@ -386,6 +471,25 @@ class Linux:
         except ReadError as error:
             return Listing((), (error,))
         return Listing(tuple(usages))
+
+    def boxes(self) -> tuple[str, ...]:
+        """The names of this user's containers; none without podman or if it has kept nothing. Raises ReadError.
+
+        As `container_usage`, it only asks a podman already used since the boot.
+        """
+        if not self._podman_kept(f"{self.home()}/{PODMAN_DATABASE}"):
+            return ()
+        self._podman_in_use()
+        source = " ".join(PODMAN_LIST)
+        output = self._ask(source, lambda: self._host.run(*PODMAN_LIST))
+        try:
+            containers = json.loads(output)
+            names = tuple(name for container in containers for name in container["Names"])
+        except (ValueError, TypeError, KeyError):
+            raise ReadError(source, Reason.MALFORMED) from None
+        if not isinstance(containers, list) or not all(isinstance(name, str) for name in names):
+            raise ReadError(source, Reason.MALFORMED)
+        return names
 
     def _podman_kept(self, database: str) -> bool:
         """Whether podman is here and has kept something; raises ReadError if it cannot be known."""
@@ -539,14 +643,10 @@ class Linux:
 
     def _executable(self, *names: str) -> Answer:
         """Whether one of `names` is in a directory of PATH; `shutil.which` cannot look under a root."""
-
-        def runnable(path: Path, info: os.stat_result) -> bool:
-            return stat.S_ISREG(info.st_mode) and os.access(path, os.X_OK)
-
         directories = self._path_directories()
         if not directories:
             return Answer.UNKNOWN
-        return _any(self._probe(f"{directory}/{name}", runnable) for directory in directories for name in names)
+        return _any(self._probe(f"{directory}/{name}", _runnable) for directory in directories for name in names)
 
     def _path_directories(self) -> list[str]:
         return [entry for entry in self._environ.get("PATH", "").split(os.pathsep) if os.path.isabs(entry)]

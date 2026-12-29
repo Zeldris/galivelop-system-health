@@ -133,6 +133,18 @@ class Space:
 
 
 @dataclass(frozen=True)
+class Place:
+    """Where a directory is or would be made: `path` is the real one of it, or of its nearest existing ancestor.
+
+    `exists` says whether the directory itself is there, and `room` is that of the filesystem of `path`.
+    """
+
+    path: str
+    exists: bool
+    room: Space
+
+
+@dataclass(frozen=True)
 class Quota:
     """What this user may use of the filesystem that holds `target`, and what they use, in bytes."""
 
@@ -251,6 +263,18 @@ class Platform(Protocol):
 
     def output(self, command: Sequence[str], seconds: int) -> str:
         """What a command prints, which must be one that only reads; raises ReadError, MISSING if it is not here."""
+
+    def program(self, name: str, places: Sequence[str] = ()) -> str | None:
+        """The executable `name` in PATH or else in `places`, None if in none; raises ReadError."""
+
+    def place(self, path: str) -> Place:
+        """The room for a directory, there or not; raises ReadError, MISSING through a link that leads nowhere."""
+
+    def listening(self, port: int) -> bool:
+        """Whether something listens on this TCP port of the machine; raises ReadError. Nothing is connected to."""
+
+    def boxes(self) -> tuple[str, ...]:
+        """The names of this user's containers, running or not; raises ReadError."""
 
     def unmounted_cards(self) -> Listing[str]:
         """The microSD slots without a mounted card, in it or not; raises ReadError."""
