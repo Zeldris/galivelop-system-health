@@ -50,8 +50,8 @@ class Workload(NamedTuple):
     `before` are run first and not measured. gvsh takes `turn` from gvrun around the command; `own_turn` the command
     takes by itself, so it must not be wrapped: it would wait for its own lock. `fresh` says that no leftovers of
     before count, because its output goes to `{out}`; false does not say that it resumes. `changes` are the paths,
-    of the repo or under `~`, that it alters besides its normal output. `source` is the file of the repo that records
-    the command, None if the repo is private.
+    of the repo or under `~`, that it alters besides its normal output. `source` is the file of the repo that the
+    command was taken from, which need not contain it literally; None if the repo is private.
     """
 
     command: tuple[str, ...]
