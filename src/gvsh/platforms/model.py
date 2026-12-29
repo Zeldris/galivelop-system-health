@@ -56,7 +56,7 @@ class Reason(str, Enum):
 
 
 class ReadError(Exception):
-    """`source` (a path as seen on the machine) could not be read, for `reason`."""
+    """`source` (a path as seen on the machine, or a command) could not be read, for `reason`."""
 
     def __init__(self, source: str, reason: Reason) -> None:
         super().__init__(source, reason)
@@ -74,14 +74,22 @@ class Listing(Generic[T]):
 
 @dataclass(frozen=True)
 class System:
-    """The operating system; rolling distributions have no version."""
+    """The operating system; rolling distributions have no version. In every type, `source` is where it was read."""
 
     id: str
     name: str
     version: str | None
     variant: str | None
     build: str | None
-    kernel: str
+    source: str
+
+
+@dataclass(frozen=True)
+class Kernel:
+    """The running kernel."""
+
+    release: str
+    source: str
 
 
 @dataclass(frozen=True)
@@ -92,6 +100,7 @@ class Memory:
     available: int
     swap_total: int
     swap_free: int
+    source: str
 
 
 @dataclass(frozen=True)
@@ -107,6 +116,30 @@ class Mount:
 
 
 @dataclass(frozen=True)
+class Space:
+    """The room of the filesystem that holds `target`, in bytes; `available` is what a user can still write.
+
+    A filesystem that does not count inodes, such as btrfs, has `inodes_total` 0.
+    """
+
+    target: str
+    total: int
+    used: int
+    available: int
+    inodes_total: int
+    inodes_available: int
+
+
+@dataclass(frozen=True)
+class Quota:
+    """What this user may use of the filesystem that holds `target`, and what they use, in bytes."""
+
+    target: str
+    limit: int
+    used: int
+
+
+@dataclass(frozen=True)
 class Temperature:
     """One temperature sensor; `critical` is None when the chip does not give it."""
 
@@ -114,6 +147,7 @@ class Temperature:
     label: str
     celsius: float
     critical: float | None
+    source: str
 
 
 @dataclass(frozen=True)
@@ -124,10 +158,20 @@ class Battery:
     status: str
     percent: int | None
     health_percent: float | None
+    source: str
+
+
+@dataclass(frozen=True)
+class FailedUnits:
+    """The units that failed, often none, of one systemd manager: "system" or "user"."""
+
+    manager: str
+    names: tuple[str, ...]
+    source: str
 
 
 class Platform(Protocol):
-    """A machine. Each call reads it again; nothing is written, launched or sent."""
+    """A machine. Each call reads it again; nothing is written or sent, and only commands that read are launched."""
 
     name: str
 
@@ -142,7 +186,10 @@ class Platform(Protocol):
         """
 
     def system(self) -> System:
-        """The operating system and kernel; raises ReadError."""
+        """The operating system; raises ReadError."""
+
+    def kernel(self) -> Kernel:
+        """The running kernel; raises ReadError."""
 
     def memory(self) -> Memory:
         """Memory and swap; raises ReadError."""
@@ -150,8 +197,20 @@ class Platform(Protocol):
     def mounts(self) -> tuple[Mount, ...]:
         """Mounts in the kernel's order: when a target repeats, the last one is the visible one. Raises ReadError."""
 
+    def disks(self) -> Listing[Space]:
+        """The mounted disks, each once however many times it is mounted, `/` first; raises ReadError."""
+
+    def temporary(self) -> Space:
+        """The room where temporary files go; raises ReadError."""
+
+    def temporary_quota(self) -> Quota | None:
+        """This user's quota where temporary files go, None without one; raises ReadError."""
+
     def temperatures(self) -> Listing[Temperature]:
         """The temperature sensors, by chip and number."""
 
     def batteries(self) -> Listing[Battery]:
         """The machine's own batteries, not those of its peripherals."""
+
+    def failed_units(self) -> Listing[FailedUnits]:
+        """The failed systemd units: one item for the machine and one for this user."""

@@ -1,22 +1,45 @@
 """The platform context over simulated machines, and a smoke test on the real one."""
 
+import errno
 import os
+import struct
+import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gvsh.platforms import (
     Answer,
     Battery,
     Capability,
+    FailedUnits,
+    Kernel,
     Layer,
     Mount,
+    Quota,
     ReadError,
     Reason,
+    Space,
     System,
     Temperature,
     detect,
 )
-from tests.machines import ENVIRON, PROGRAM, build, each_adapter, linux_pc, meminfo, steam_deck
+from gvsh.platforms import host as host_module
+from gvsh.platforms.host import Host
+from tests.machines import (
+    ENVIRON,
+    PROGRAM,
+    SimulatedHost,
+    build,
+    deck_host,
+    each_adapter,
+    failure,
+    linux_pc,
+    meminfo,
+    pc_host,
+    steam_deck,
+    units,
+)
 
 YES, NO, UNKNOWN = Answer.YES, Answer.NO, Answer.UNKNOWN
 HWMON = "sys/class/hwmon"
@@ -42,8 +65,8 @@ def snapshot(root):
 
 
 class MachineCase(unittest.TestCase):
-    def on(self, files, check, environ=ENVIRON):
-        each_adapter(self, files, check, environ)
+    def on(self, files, check, environ=ENVIRON, host=None):
+        each_adapter(self, files, check, environ, host)
 
     def locked(self, root, name):
         """Remove every permission of a path, and give them back before the machine is deleted."""
@@ -85,39 +108,45 @@ class DetectTest(MachineCase):
 
 
 class SystemTest(MachineCase):
-    def system(self, release, expected, path="etc/os-release"):
-        files = {path: release, "proc/sys/kernel/osrelease": "6.1\n"}
-        self.on(files, lambda platform: self.assertEqual(platform.system(), expected))
+    def system(self, release, *expected):
+        expected = System(*expected, "/etc/os-release")
+        self.on({"etc/os-release": release}, lambda platform: self.assertEqual(platform.system(), expected))
 
     def test_deck(self):
-        expected = System("steamos", "SteamOS", "3.0", "steamdeck", "20000101.1", "6.0.0-valve1-neptune")
+        expected = System("steamos", "SteamOS", "3.0", "steamdeck", "20000101.1", "/etc/os-release")
         self.on(steam_deck(), lambda platform: self.assertEqual(platform.system(), expected))
 
     def test_fallback_comments_and_no_version(self):
-        expected = System("example", "Example Linux", None, None, None, "6.1.0-example")
+        expected = System("example", "Example Linux", None, None, None, "/usr/lib/os-release")
         self.on(linux_pc(), lambda platform: self.assertEqual(platform.system(), expected))
 
     def test_quoting(self):
         release = "  # comment\n\nPRETTY_NAME=\"A \\\"quoted\\\" name #1\"\nID='ex'\nVERSION_ID=\n"
-        self.system(release, System("ex", 'A "quoted" name #1', "", None, None, "6.1"))
+        self.system(release, "ex", 'A "quoted" name #1', "", None, None)
+        # In double quotes a backslash escapes $ ` " and itself, and stays before anything else.
+        release = "ID=a\\-b'c'\nPRETTY_NAME=\"\\$5 \\`x\\` \\\\ \\n\"\nVERSION_ID='\\$1'\n"
+        self.system(release, "a-bc", "$5 `x` \\ \\n", "\\$1", None, None)
 
     def test_defaults(self):
-        self.system("NAME=Plain\n", System("linux", "Plain", None, None, None, "6.1"))
-        self.system("", System("linux", "Linux", None, None, None, "6.1"))
+        self.system("NAME=Plain\n", "linux", "Plain", None, None, None)
+        self.system("", "linux", "Linux", None, None, None)
+        self.system("ID=\n", "linux", "Linux", None, None, None)
 
     def test_etc_wins(self):
-        files = {"etc/os-release": "ID=etc\n", "usr/lib/os-release": "ID=usr\n", "proc/sys/kernel/osrelease": "6\n"}
+        files = {"etc/os-release": "ID=etc\n", "usr/lib/os-release": "ID=usr\n"}
         self.on(files, lambda platform: self.assertEqual(platform.system().id, "etc"))
 
     def test_malformed_lines(self):
-        for line in ('ID="open', "ID=two words", "no assignment", "=value", "BAD KEY=1"):
+        for line in ('ID="open', "ID='open", "ID=end\\", "ID=two words", "no assignment", "=value", "BAD KEY=1"):
             with self.subTest(line):
-                files = {"etc/os-release": f"ID=x\n{line}\n", "proc/sys/kernel/osrelease": "6\n"}
+                files = {"etc/os-release": f"ID=x\n{line}\n"}
                 self.on(files, lambda p: self.assertFails(p.system, "/etc/os-release", Reason.MALFORMED))
 
-    def test_no_kernel(self):
-        self.on({"etc/os-release": "ID=x\n"}, lambda p: self.assertFails(
-            p.system, "/proc/sys/kernel/osrelease", Reason.MISSING))
+    def test_kernel(self):
+        source = "/proc/sys/kernel/osrelease"
+        self.on(steam_deck(), lambda p: self.assertEqual(p.kernel(), Kernel("6.0.0-valve1-neptune", source)))
+        self.on({}, lambda p: self.assertFails(
+            p.kernel, "/proc/sys/kernel/osrelease", Reason.MISSING))
 
     @NOT_ROOT
     def test_denied_does_not_fall_back(self):
@@ -200,15 +229,165 @@ class MountTest(MachineCase):
         self.on({}, lambda p: self.assertFails(p.mounts, "/proc/self/mountinfo", Reason.MISSING))
 
 
+class SpaceTest(MachineCase):
+    def targets(self, text, expected):
+        """The disks of a machine with these mounts, where every target can be asked."""
+        targets = {line.split(" ")[4] for line in text.splitlines()} | {"/"}
+        host = SimulatedHost(dict.fromkeys(targets, (9, 5, 4, 0, 0)))
+        self.on({"proc/self/mountinfo": text}, lambda p: self.assertEqual(
+            [space.target for space in p.disks().items], expected), host=host)
+
+    def test_deck(self):
+        def check(platform):
+            listing = platform.disks()
+            self.assertEqual(listing.problems, ())
+            # Neither the automount nor the second mount of /home's disk.
+            self.assertEqual(listing.items, (
+                Space("/", 1000 * 4096, 700 * 4096, 200 * 4096, 0, 0),
+                Space("/home", 50000 * 4096, 39000 * 4096, 10000 * 4096, 4000, 3000),
+                Space("/run/media/user/card", 30000 * 4096, 10000 * 4096, 20000 * 4096, 2000, 1900),
+            ))
+
+        self.on(steam_deck(), check, host=deck_host())
+
+    def test_what_counts_as_a_disk(self):
+        root = "1 0 0:9 / / rw - overlay overlay rw\n"
+        cases = [
+            ("tmpfs", "2 1 0:3 / /x rw - tmpfs tmpfs rw\n", ["/"]),
+            ("network", "2 1 0:3 / /x rw - nfs4 server:/dev/x rw\n", ["/"]),
+            ("image", "2 1 7:0 / /x ro - squashfs /dev/loop0 ro\n", ["/"]),
+            ("program in fuse", "2 1 0:3 / /x ro - fuse.snapfuse /dev/fuse ro\n", ["/"]),
+            ("disk in fuse", "2 1 8:1 / /x rw - fuseblk /dev/sda1 rw\n", ["/", "/x"]),
+            ("read-only disk", "2 1 8:1 / /x ro - ext4 /dev/sda1 ro\n", ["/", "/x"]),
+            ("covered automount", "2 1 0:4 / /x rw - autofs a rw\n3 2 8:1 / /x rw - vfat /dev/a rw\n", ["/", "/x"]),
+            ("covered disk", "2 1 8:1 / /x rw - vfat /dev/a rw\n3 2 0:4 / /x rw - tmpfs t rw\n", ["/"]),
+            ("whole before part", "2 1 8:1 /d /x rw - ext4 /dev/a rw\n3 1 8:1 / /y rw - ext4 /dev/a rw\n", ["/", "/y"]),
+        ]
+        for label, text, expected in cases:
+            with self.subTest(label):
+                self.targets(root + text, expected)
+
+    def test_root_always_and_once(self):
+        self.targets("2 1 8:1 / /x rw - ext4 /dev/sda1 rw\n", ["/", "/x"])
+        self.targets(
+            "2 1 0:20 /@home /home rw - btrfs /dev/a rw\n1 0 0:20 /@ / rw - btrfs /dev/a rw\n", ["/"])
+
+    def test_one_failure_does_not_hide_the_rest(self):
+        host = deck_host()
+        host.spaces["/home"] = failure(errno.EACCES)
+        del host.spaces["/run/media/user/card"]
+
+        def check(platform):
+            listing = platform.disks()
+            self.assertEqual([space.target for space in listing.items], ["/"])
+            self.assertEqual(problems(listing), [
+                ("/home", Reason.DENIED), ("/run/media/user/card", Reason.MISSING)])
+
+        self.on(steam_deck(), check, host=host)
+
+    def test_no_mounts(self):
+        self.on({}, lambda p: self.assertFails(p.disks, "/proc/self/mountinfo", Reason.MISSING))
+
+    def test_temporary(self):
+        def check(platform):
+            self.assertEqual(platform.temporary(), Space("/tmp", 2000 * 4096, 500 * 4096, 1500 * 4096, 900, 800))
+            self.assertEqual(platform.temporary_quota(), Quota("/tmp", 6000000, 2048000))
+
+        self.on(steam_deck(), check, host=deck_host())
+        self.on(linux_pc(), lambda p: self.assertIsNone(p.temporary_quota()), host=pc_host())
+        denied = SimulatedHost(quota=failure(errno.EPERM))
+        self.on({}, lambda p: self.assertFails(p.temporary, "/tmp", Reason.MISSING), host=denied)
+        self.on({}, lambda p: self.assertFails(p.temporary_quota, "/tmp", Reason.DENIED), host=denied)
+
+
+class FailedUnitsTest(MachineCase):
+    SYSTEM = "systemctl list-units --failed --output=json --no-pager"
+    USER = "systemctl --user list-units --failed --output=json --no-pager"
+
+    def test_both_managers(self):
+        def check(platform):
+            listing = platform.failed_units()
+            self.assertEqual(listing.problems, ())
+            self.assertEqual(listing.items, (
+                FailedUnits("system", ("example.service",), self.SYSTEM),
+                FailedUnits("user", (), self.USER),
+            ))
+
+        self.on(steam_deck(), check, host=deck_host())
+
+    def test_one_failure_does_not_hide_the_other(self):
+        cases = [(failure(errno.EIO), Reason.FAILED), (failure(errno.ENOENT), Reason.MISSING)]
+        cases += [(text, Reason.MALFORMED) for text in ("", "no units\n", "7", "[7]", "[{}]", '[{"unit": 7}]')]
+        for answer, reason in cases:
+            with self.subTest(answer=answer):
+                host = SimulatedHost(failed={"system": answer, "user": units("a.service", "b.mount")})
+
+                def check(platform):
+                    listing = platform.failed_units()
+                    self.assertEqual(listing.items, (FailedUnits("user", ("a.service", "b.mount"), self.USER),))
+                    self.assertEqual(problems(listing), [(self.SYSTEM, reason)])
+
+                self.on({}, check, host=host)
+
+
+class HostTest(unittest.TestCase):
+    """The real host, on what any machine has."""
+
+    def quota(self, *replies):
+        """Host.quota where the kernel gives these (errno, hard, soft, used) one after another."""
+        pending = list(replies)
+
+        def call(descriptor, uid, answer):
+            number, hard, soft, used = pending.pop(0)
+            struct.pack_into("=3Q", answer, 0, hard, soft, used)
+            return number
+
+        with mock.patch.object(host_module, "_quotactl_fd", call):
+            quota = Host().quota("/")
+        self.assertEqual(pending, [])
+        return quota
+
+    def test_quota(self):
+        self.assertEqual(self.quota((0, 10, 5, 700)), (10240, 700))
+        self.assertEqual(self.quota((0, 0, 5, 700)), (5120, 700))
+        self.assertIsNone(self.quota((0, 0, 0, 700)))
+        self.assertIsNone(self.quota((errno.ESRCH, 0, 0, 0)))
+
+    def test_filesystem_without_quotas_against_kernel_without_the_call(self):
+        self.assertIsNone(self.quota((errno.ENOSYS, 0, 0, 0), (errno.EBADF, 0, 0, 0)))
+        with self.assertRaises(OSError) as raised:
+            self.quota((errno.ENOSYS, 0, 0, 0), (errno.ENOSYS, 0, 0, 0))
+        self.assertEqual(raised.exception.errno, errno.ENOSYS)
+        with self.assertRaises(PermissionError):
+            self.quota((errno.EPERM, 0, 0, 0))
+
+    def test_paths_are_under_the_root(self):
+        case = Path(__file__).resolve().parent
+        self.assertGreater(Host(case).space("/").f_blocks, 0)
+        for call in (Host(case).space, Host(case).quota):
+            with self.assertRaises(FileNotFoundError):
+                call("/not-there")
+
+    def test_run(self):
+        python = (sys.executable, "-B", "-c")
+        self.assertEqual(Host().run(*python, "print('hello')"), "hello\n")
+        with self.assertRaisesRegex(OSError, "exit status 3"):
+            Host().run(*python, "raise SystemExit(3)")
+        with self.assertRaises(FileNotFoundError):
+            Host().run("gvsh-no-such-program")
+        with mock.patch.object(host_module, "COMMAND_SECONDS", 0.2), self.assertRaisesRegex(OSError, "timed out"):
+            Host().run(*python, "import time; time.sleep(30)")
+
+
 class TemperatureTest(MachineCase):
     def test_deck(self):
         def check(platform):
             listing = platform.temperatures()
             self.assertEqual(listing.problems, ())
             self.assertEqual(listing.items, (
-                Temperature("acpitz", "temp1", 45.0, 105.0),
-                Temperature("nvme", "Composite", 38.85, 84.85),
-                Temperature("amdgpu", "edge", 50.0, None),
+                Temperature("acpitz", "temp1", 45.0, 105.0, f"/{HWMON}/hwmon0/temp1_input"),
+                Temperature("nvme", "Composite", 38.85, 84.85, f"/{HWMON}/hwmon1/temp1_input"),
+                Temperature("amdgpu", "edge", 50.0, None, f"/{HWMON}/hwmon2/temp1_input"),
             ))
 
         self.on(steam_deck(), check)
@@ -237,7 +416,7 @@ class TemperatureTest(MachineCase):
 
         def check(platform):
             listing = platform.temperatures()
-            self.assertEqual(listing.items, (Temperature("a", "temp3", 3.0, None),))
+            self.assertEqual(listing.items, (Temperature("a", "temp3", 3.0, None, f"/{HWMON}/hwmon0/temp3_input"),))
             self.assertEqual(problems(listing), [
                 ("/sys/class/hwmon/hwmon0/temp1_input", Reason.FAILED),
                 ("/sys/class/hwmon/hwmon0/temp2_input", Reason.MALFORMED),
@@ -261,7 +440,7 @@ class TemperatureTest(MachineCase):
 
         def check(platform):
             listing = platform.temperatures()
-            self.assertEqual(listing.items, (Temperature("a", "temp2", 3.0, None),))
+            self.assertEqual(listing.items, (Temperature("a", "temp2", 3.0, None, f"/{HWMON}/hwmon0/temp2_input"),))
             self.assertEqual(problems(listing), [
                 ("/sys/class/hwmon/hwmon0/temp1_fault", Reason.FAILED),
                 ("/sys/class/hwmon/hwmon0/temp3_fault", Reason.FAILED),
@@ -316,32 +495,40 @@ class BatteryTest(MachineCase):
         self.on(files, check)
 
     def test_deck_leaves_out_the_controller(self):
-        self.batteries(steam_deck(), (Battery("BAT1", "Discharging", 80, 90.0),))
+        self.batteries(steam_deck(), (Battery("BAT1", "Discharging", 80, 90.0, f"/{SUPPLIES}/BAT1"),))
 
     def test_energy_and_system_scope(self):
         files = supply(type="Battery", scope="System", status="Full", energy_full="30", energy_full_design="40")
-        self.batteries(files, (Battery("BAT0", "Full", None, 75.0),))
+        self.batteries(files, (Battery("BAT0", "Full", None, 75.0, f"/{SUPPLIES}/BAT0"),))
 
     def test_no_health(self):
         base = dict(type="Battery", status="Full", capacity="1")
         for extra in ({}, {"charge_full": "5", "charge_full_design": "0"}, {"charge_full": "5"}):
             with self.subTest(extra=extra):
-                self.batteries(supply(**base, **extra), (Battery("BAT0", "Full", 1, None),))
+                self.batteries(supply(**base, **extra), (Battery("BAT0", "Full", 1, None, f"/{SUPPLIES}/BAT0"),))
 
     def test_failures(self):
         files = {
             **supply("BAT0", type="Battery", capacity="many", charge_full=None, charge_full_design="5"),
             **supply("BAT1", type="Battery", scope=None, status="Full"),
             **supply("BAT2", type=None),
+            **supply("BAT3", type="Battery", present="maybe", status="Full"),
         }
         base = "/sys/class/power_supply/"
-        self.batteries(files, (Battery("BAT0", "", None, None),), [
+        self.batteries(files, (Battery("BAT0", "", None, None, f"/{SUPPLIES}/BAT0"),), [
             (base + "BAT0/status", Reason.MISSING),
             (base + "BAT0/capacity", Reason.MALFORMED),
             (base + "BAT0/charge_full", Reason.FAILED),
             (base + "BAT1/scope", Reason.FAILED),
             (base + "BAT2/type", Reason.FAILED),
+            (base + "BAT3/present", Reason.MALFORMED),
         ])
+
+    def test_an_empty_bay_is_not_a_battery(self):
+        full = dict(type="Battery", status="Full")
+        self.batteries(supply(**full, present="0"), ())
+        self.batteries(supply(**full, present="1"), (Battery("BAT0", "Full", None, None, f"/{SUPPLIES}/BAT0"),))
+        self.capability(supply(**full, present="0"), Capability.BATTERY, NO)
 
     def test_capability(self):
         self.capability(steam_deck(), Capability.BATTERY, YES)
@@ -376,6 +563,8 @@ class CapabilityTest(MachineCase):
             ("eMMC only", {f"{HOSTS}/mmc0/mmc0:0001/type": "MMC\n"}, NO),
             ("SDIO", {f"{HOSTS}/mmc0/mmc0:0001/type": "SDIO\n"}, NO),
             ("eMMC and empty slot", {f"{HOSTS}/mmc0/mmc0:0001/type": "MMC\n", f"{HOSTS}/mmc1": None}, YES),
+            ("host with its other files", {f"{HOSTS}/mmc0/uevent": "", f"{HOSTS}/mmc0/power": None}, YES),
+            ("eMMC and those", {f"{HOSTS}/mmc0/mmc0:0001/type": "MMC\n", f"{HOSTS}/mmc0/uevent": ""}, NO),
             ("unreadable type", {f"{HOSTS}/mmc0/mmc0:0001/type": None}, UNKNOWN),
             ("card without type", {f"{HOSTS}/mmc0/mmc0:0001": None}, UNKNOWN),
             ("unreadable host", {f"{HOSTS}/mmc0": "a file\n"}, UNKNOWN),
@@ -390,7 +579,6 @@ class CapabilityTest(MachineCase):
             (Capability.FLATPAK, "flatpak"),
             (Capability.STEAM, "steam"),
             (Capability.CONTAINERS, "podman"),
-            (Capability.CONTAINERS, "distrobox"),
             (Capability.CONTAINERS, "docker"),
         ]
         for capability, program in cases:
@@ -398,6 +586,11 @@ class CapabilityTest(MachineCase):
                 self.capability({f"usr/bin/{program}": PROGRAM}, capability, YES)
                 self.capability({f"usr/bin/{program}": "not executable"}, capability, NO)
                 self.capability({f"usr/bin/{program}": None}, capability, NO)
+
+    def test_distrobox_needs_an_engine(self):
+        files = {"usr/bin/distrobox": PROGRAM}
+        self.capability(files, Capability.CONTAINERS, NO)
+        self.on(files, lambda platform: self.assertNotIn(Layer.BOX, platform.layers()))
 
     def test_path(self):
         files = {"opt/bin/flatpak": PROGRAM, "bin/flatpak": PROGRAM}
@@ -426,6 +619,7 @@ class CapabilityTest(MachineCase):
         self.capability({"run/systemd/system": None}, Capability.SYSTEMD, YES)
         self.capability({"run/systemd/system": "a file\n"}, Capability.SYSTEMD, NO)
         self.capability({}, Capability.SYSTEMD, NO)
+        self.capability({"run/systemd": "a file\n"}, Capability.SYSTEMD, NO)
 
     @NOT_ROOT
     def test_unreachable_is_unknown(self):
@@ -479,11 +673,16 @@ class InterfaceTest(MachineCase):
         for files in (steam_deck(), linux_pc()):
             root = build(self, files)
             before = snapshot(root)
-            platform = detect(root, ENVIRON)
+            platform = detect(root, ENVIRON, deck_host())
             self.assertEqual(set(platform.capabilities()), set(Capability))
             platform.layers()
             platform.system()
+            platform.kernel()
             platform.memory()
+            platform.disks()
+            platform.temporary()
+            platform.temporary_quota()
+            platform.failed_units()
             platform.mounts()
             platform.temperatures()
             platform.batteries()
@@ -491,7 +690,15 @@ class InterfaceTest(MachineCase):
 
     def test_real_machine(self):
         self.assertTrue(Path("/proc").is_dir(), "gvsh runs on Linux")
-        self.assertEqual(set(detect().capabilities()), set(Capability))
+        platform = detect()
+        self.assertEqual(set(platform.capabilities()), set(Capability))
+        self.assertTrue(platform.system().name)
+        self.assertTrue(platform.kernel().release)
+        self.assertGreater(platform.memory().total, 0)
+        self.assertIn("/", [mount.target for mount in platform.mounts()])
+        self.assertEqual(platform.disks().items[0].target, "/")
+        self.assertGreater(platform.temporary().total, 0)
+        platform.failed_units()
 
 
 if __name__ == "__main__":

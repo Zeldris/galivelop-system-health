@@ -3,18 +3,23 @@
 from collections.abc import Mapping
 from pathlib import Path
 
+from gvsh.platforms.host import Host
 from gvsh.platforms.linux import Linux
 from gvsh.platforms.model import (
     Answer,
     Battery,
     Capability,
+    FailedUnits,
+    Kernel,
     Layer,
     Listing,
     Memory,
     Mount,
     Platform,
+    Quota,
     ReadError,
     Reason,
+    Space,
     System,
     Temperature,
 )
@@ -24,27 +29,35 @@ __all__ = [
     "Answer",
     "Battery",
     "Capability",
+    "FailedUnits",
+    "Kernel",
     "Layer",
     "Listing",
     "Memory",
     "Mount",
     "Platform",
+    "Quota",
     "ReadError",
     "Reason",
+    "Space",
     "System",
     "Temperature",
     "detect",
 ]
 
 
-def detect(root: Path = Path("/"), environ: Mapping[str, str] | None = None) -> Platform:
+def detect(
+    root: Path = Path("/"), environ: Mapping[str, str] | None = None, host: Host | None = None
+) -> Platform:
     """The adapter for the machine at `root`; `environ` (os.environ) is used for PATH and HOME only.
+
+    `host` answers what is not in a file; by default, the running machine.
 
     If os-release cannot be read it is a plain Linux, whose `system()` reports the failure.
     """
-    linux = Linux(root, environ)
+    linux = Linux(root, environ, host)
     try:
         distribution = linux.system_id()
     except ReadError:
         return linux
-    return SteamOS(root, environ) if distribution == SteamOS.name else linux
+    return SteamOS(root, environ, host) if distribution == SteamOS.name else linux

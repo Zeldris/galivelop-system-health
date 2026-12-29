@@ -49,3 +49,5 @@
 {"agent":"gw-worker","branch":"claude/sh-5-plataforma","cacheRead":81919,"cacheWrite":3167,"date":"2026-12-29","input":2,"model":"claude-sonnet-5-6","output":502,"recorded":"2026-12-29T07:58:58Z","refs":["SH-5"],"session":"45e59c38"}
 {"agent":"main","branch":"claude/sh-5-plataforma","cacheRead":1258655,"cacheWrite":22112,"date":"2026-12-29","input":20,"model":"claude-opus-5-6","output":8044,"recorded":"2026-12-29T07:58:58Z","refs":["SH-5"],"session":"45e59c38"}
 {"agent":"main","branch":"claude/sh-5-plataforma","cacheRead":303461,"cacheWrite":1426,"date":"2026-12-29","input":6,"model":"claude-opus-5-6","output":359,"recorded":"2026-12-29T08:00:07Z","refs":["SH-5"],"session":"45e59c38"}
+{"agent":"main","branch":"claude/sh-6-sondas","cacheRead":1085426,"cacheWrite":6334,"date":"2026-12-29","input":16,"model":"claude-opus-5-6","output":4243,"recorded":"2026-12-29T08:03:27Z","refs":["SH-6"],"session":"45e59c38"}
+{"agent":"main","branch":"claude/sh-6-sondas","cacheRead":159834,"cacheWrite":652,"date":"2026-12-29","input":2,"model":"claude-opus-5-6","output":167,"recorded":"2026-12-29T08:04:45Z","refs":["SH-6"],"session":"45e59c38"}

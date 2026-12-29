@@ -9,15 +9,15 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-6-sondas`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-5 fusionada en `version/0.1.0` (PR #6, 2026-12-29, con confirmación de la persona); SH-6 sin empezar, solo está creada su rama. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
-| **Último punto estable** | `version/0.1.0` tras el PR #6 |
-| **Siguiente paso** | empezar SH-6: sondas y lecturas sobre `gvsh.platforms` (`python3 .claude/gw/scripts/roadmap.py show SH-6`; DDD §2, §3 y §8), empezando por lo apuntado para SH-6 en `docs/records/pending.md`: ampliar `Platform` y la ruta de origen de cada lectura |
+| **Fase / tarea** | `0.1` «Ver»: SH-6 programada con sus tests; falta la revisión de su diff (fase 1) y el PR a `version/0.1.0`. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Último punto estable** | el commit de SH-6 en su rama, con el check en verde |
+| **Siguiente paso** | revisar el diff de SH-6 contra `origin/version/0.1.0` con `gw-reviewer`, arreglar y abrir su PR; se fusiona con el CI en verde. Después, SH-7 |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
 
 `version/0.1.0`: el paquete `gvsh` con su ayuda en es/en, los tests y el CI de Python 3.10 a 3.15; la plataforma, con
-los adaptadores `steamos` y `linux`.
+los adaptadores `steamos` y `linux`; las sondas y lecturas de `gvsh.diagnosis`.
 
 ## Hecho (5 últimas)
 

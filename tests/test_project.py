@@ -52,6 +52,9 @@ def platform_offences(source, module):
     """What in `source`, the module `module`, breaks invariant 15: only Plataforma knows the adapters."""
     offences = ["names SteamOS"] if "steamos" in source.lower() else []
     for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute) and node.attr in ("linux", "steamos", "Linux", "SteamOS"):
+            # Whatever name the package goes by there.
+            offences.append(f"uses .{node.attr}")
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -84,6 +87,8 @@ class PlatformBoundaryTest(unittest.TestCase):
             ("from gvsh.platforms import Linux\n", "imports gvsh.platforms.Linux"),
             ("from .platforms import linux\n", "imports gvsh.platforms.linux"),
             ("from .platforms.linux import Linux\n", "imports gvsh.platforms.linux.Linux"),
+            ("import gvsh.platforms\ngvsh.platforms.linux.MEMINFO\n", "uses .linux"),
+            ("from gvsh import platforms as p\np.Linux()\n", "uses .Linux"),
         ]
         for source, offence in cases:
             with self.subTest(source=source):
