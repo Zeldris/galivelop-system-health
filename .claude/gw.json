@@ -373,7 +373,7 @@
   },
   "testMap": {
     "rules": [
-      {"paths": "^(src/gvsh/|tests/__init__\\.py$)", "tests": ["tests/test_cli.py", "tests/test_project.py", "tests/test_texts.py"]},
+      {"paths": "^(src/gvsh/|tests/(__init__|machines)\\.py$)", "tests": ["tests/test_cli.py", "tests/test_platforms.py", "tests/test_project.py", "tests/test_texts.py"]},
       {"paths": "^tests/test_\\w+\\.py$", "tests": ["{path}"]},
       {"paths": "^(pyproject\\.toml|\\.claude/gw\\.json)$", "tests": ["tests/test_project.py"]}
     ],
