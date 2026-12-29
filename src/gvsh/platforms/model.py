@@ -128,6 +128,7 @@ class Space:
     available: int
     inodes_total: int
     inodes_available: int
+    read_only: bool
 
 
 @dataclass(frozen=True)

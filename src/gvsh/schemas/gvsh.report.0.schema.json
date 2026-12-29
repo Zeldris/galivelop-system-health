@@ -1,0 +1,63 @@
+{
+  "$id": "gvsh.report/0",
+  "$comment": "gvsh.report/0: what `gvsh check --json` prints. Provisional: it can change without notice until /1. A list of positions points to `readings`. In a text, a byte that is not UTF-8 is written as \\xNN.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "at", "findings", "unjudged", "readings"],
+  "properties": {
+    "kind": {"const": "gvsh.report/0"},
+    "at": {"$ref": "#/$defs/time"},
+    "findings": {"$comment": "Worst first.", "type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "unjudged": {
+      "$comment": "What was read but cannot be told good or bad, such as a temperature without a known limit.",
+      "$ref": "#/$defs/positions"
+    },
+    "readings": {"type": "array", "items": {"$ref": "#/$defs/reading"}}
+  },
+  "$defs": {
+    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+[+]00:00$"},
+    "positions": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+    "unit": {"enum": ["bytes", "celsius", "percent", "count"]},
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "severity", "subject", "value", "threshold", "unit", "available", "groups", "readings"],
+      "properties": {
+        "rule": {"type": "string", "minLength": 1},
+        "severity": {"enum": ["critical", "warning", "info"]},
+        "subject": {"type": ["string", "null"]},
+        "value": {"type": "number"},
+        "threshold": {"$comment": "The one that was reached, in `unit` too.", "type": "number"},
+        "unit": {"$ref": "#/$defs/unit"},
+        "available": {"$comment": "Bytes left, when it is about room.", "type": ["integer", "null"], "minimum": 0},
+        "groups": {
+          "$comment": "What a count is made of, largest first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "count"],
+            "properties": {"name": {"type": "string"}, "count": {"type": "integer", "minimum": 1}}
+          }
+        },
+        "readings": {"$ref": "#/$defs/positions"}
+      }
+    },
+    "reading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["probe", "at", "outcome", "source", "subject", "quantity", "value", "unit", "reason"],
+      "properties": {
+        "probe": {"type": "string", "minLength": 1},
+        "at": {"$ref": "#/$defs/time"},
+        "outcome": {"enum": ["read", "unreadable", "not-applicable"]},
+        "source": {"type": ["string", "null"]},
+        "subject": {"type": ["string", "null"]},
+        "quantity": {"type": ["string", "null"]},
+        "value": {"type": ["number", "string", "null"]},
+        "unit": {"enum": ["bytes", "celsius", "percent", "count", null]},
+        "reason": {"enum": ["missing", "denied", "malformed", "failed", null]}
+      }
+    }
+  }
+}

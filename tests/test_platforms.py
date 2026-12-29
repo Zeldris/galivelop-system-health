@@ -277,9 +277,9 @@ class SpaceTest(MachineCase):
             self.assertEqual(listing.problems, ())
             # Neither the automount nor the second mount of /home's disk.
             self.assertEqual(listing.items, (
-                Space("/", 1000 * 4096, 700 * 4096, 200 * 4096, 0, 0),
-                Space("/home", 50000 * 4096, 39000 * 4096, 10000 * 4096, 4000, 3000),
-                Space("/run/media/user/card", 30000 * 4096, 10000 * 4096, 20000 * 4096, 2000, 1900),
+                Space("/", 1000 * 4096, 700 * 4096, 200 * 4096, 0, 0, True),
+                Space("/home", 50000 * 4096, 39000 * 4096, 10000 * 4096, 4000, 3000, False),
+                Space("/run/media/user/card", 30000 * 4096, 10000 * 4096, 20000 * 4096, 2000, 1900, False),
             ))
 
         self.on(steam_deck(), check, host=deck_host())
@@ -349,7 +349,7 @@ class SpaceTest(MachineCase):
 
     def test_temporary(self):
         def check(platform):
-            self.assertEqual(platform.temporary(), Space("/tmp", 2000 * 4096, 500 * 4096, 1500 * 4096, 900, 800))
+            self.assertEqual(platform.temporary(), Space("/tmp", 2000 * 4096, 500 * 4096, 1500 * 4096, 900, 800, False))
             self.assertEqual(platform.temporary_quota(), Quota("/tmp", 6000000, 2048000))
 
         self.on(steam_deck(), check, host=deck_host())

@@ -21,4 +21,4 @@ version = { attr = "gvsh.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-gvsh = ["locales/*.json"]
+gvsh = ["catalogs/*.json", "locales/*.json", "schemas/*.json"]

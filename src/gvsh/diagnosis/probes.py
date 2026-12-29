@@ -49,6 +49,8 @@ def _space(space: Space) -> Iterator[Measure]:
     sizes = [("total", space.total), ("used", space.used), ("available", space.available)]
     for quantity, value in sizes:
         yield Measure(quantity, value, Unit.BYTES, space.target, space.target)
+    access = "read-only" if space.read_only else "read-write"
+    yield Measure("access", access, None, space.target, space.target)
     if space.inodes_total:
         yield Measure("inodes-total", space.inodes_total, Unit.COUNT, space.target, space.target)
         yield Measure("inodes-available", space.inodes_available, Unit.COUNT, space.target, space.target)
@@ -128,12 +130,13 @@ PROBES = (
 )
 
 
-def _now() -> datetime:
+def now() -> datetime:
+    """The time, with its zone."""
     return datetime.now(timezone.utc)
 
 
 def take(
-    platform: Platform, probes: Iterable[Probe] = PROBES, clock: Callable[[], datetime] = _now
+    platform: Platform, probes: Iterable[Probe] = PROBES, clock: Callable[[], datetime] = now
 ) -> tuple[Reading, ...]:
     """Run the probes over the machine: at least one reading for each, in their order. It does not raise ReadError."""
     capabilities = platform.capabilities()

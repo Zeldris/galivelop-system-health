@@ -277,6 +277,7 @@ class Linux:
             available=found.f_bavail * found.f_frsize,
             inodes_total=found.f_files,
             inodes_available=found.f_favail,
+            read_only=bool(found.f_flag & os.ST_RDONLY),
         )
 
     def temperatures(self) -> Listing[Temperature]:

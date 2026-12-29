@@ -55,14 +55,17 @@ class ProbeTest(DiagnosisCase):
                 "total": 50000 * BLOCK,
                 "used": 39000 * BLOCK,
                 "available": 10000 * BLOCK,
+                "access": "read-write",
                 "inodes-total": 4000,
                 "inodes-available": 3000,
             })
             self.assertNotIn(("/", "inodes-total"), disk)
+            self.assertEqual(disk["/", "access"], "read-only")
             self.assertEqual(values(readings, "tmp"), {
                 ("/tmp", "total"): 2000 * BLOCK,
                 ("/tmp", "used"): 500 * BLOCK,
                 ("/tmp", "available"): 1500 * BLOCK,
+                ("/tmp", "access"): "read-write",
                 ("/tmp", "inodes-total"): 900,
                 ("/tmp", "inodes-available"): 800,
                 ("/tmp", "quota-limit"): 6000000,
