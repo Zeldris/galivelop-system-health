@@ -9,7 +9,7 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-8-zonas`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-7 fusionada (PR #8); SH-8 sin empezar. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Fase / tarea** | `0.1` «Ver»: SH-7 fusionada (PR #8); SH-8 sin empezar. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
 | **Último punto estable** | la fusión del PR #8 en `version/0.1.0`, con el CI en verde |
 | **Siguiente paso** | empezar SH-8: zonas, dueños, clases y `gvsh space`, incluidos contenedores, Flatpak y microSD. El diseño, en [DDD](ddd.md) |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |

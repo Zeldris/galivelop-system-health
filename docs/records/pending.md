@@ -5,8 +5,9 @@
 - (2026-12-28) La subida a `main` pide `.claude/gw.local.json` con los nombres privados. Está hecho en la máquina de
   desarrollo; un worktree o un contenedor nuevo no lo tiene y lo recibe en `GW_LOCAL_JSON` (el JSON, no la ruta).
 - (2026-12-29) Python 3.10 ya no tiene soporte (DDD §3): decidir con la persona si el mínimo sube antes de la `1.0`.
-- (2026-12-29) El espacio `gvsh` no está en la tabla de `galivelop-artifacts` (`gart/namespaces.json`): pedírselo por
-  `gvsd`, con el visto bueno de la persona. Hasta entonces `gart --owner gvsh` falla; validar sin `--owner` funciona.
+- (2026-12-29) El espacio `gvsh` no está en la tabla de `galivelop-artifacts` (`gart/namespaces.json`): pedido con
+  `P-77zc2c`. Hasta su Entrega `gart --owner gvsh` falla; validar sin `--owner` funciona. Al llegar, comprobar el
+  commit y `gvsd close P-77zc2c`.
 - (2026-12-29) Los sensores del procesador y la GPU de la Deck (`k10temp`, `amdgpu`, `acpitz`) no dan su límite
   (`/sys/class/hwmon`, 2026-12-29), así que `gvsh check` dice su temperatura y no la juzga. Falta el límite del chip,
   con su fuente, en el adaptador `steamos`.
