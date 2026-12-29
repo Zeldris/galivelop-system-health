@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-9-consumir`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-8 fusionada (PR #9); SH-9 programada y revisada, con los arreglos hechos; falta fusionar su PR. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
-| **Último punto estable** | `version/0.1.0` con SH-8 fusionada y el CI en verde |
-| **Siguiente paso** | SH-9: fusionar su PR a `version/0.1.0` con el CI en verde; después, SH-20 |
+| **Rama** | `claude/sh-20-necesidades`, que sale de `version/0.1.0` y vuelve a ella por PR |
+| **Fase / tarea** | `0.1` «Ver»: SH-9 fusionada (PR #10); SH-20 sin empezar. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
+| **Último punto estable** | `version/0.1.0` con SH-9 fusionada y el CI de su PR en verde |
+| **Siguiente paso** | SH-20: catálogo de necesidades (`gvsh.need/0`) con lo que hoy usa cada repo, y `gvsh needs` |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
