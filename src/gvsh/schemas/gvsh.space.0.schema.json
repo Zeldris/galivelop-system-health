@@ -1,6 +1,6 @@
 {
   "$id": "gvsh.space/0",
-  "$comment": "gvsh.space/0: what `gvsh space --json` prints. Provisional: it can change without notice until /1. Sizes are bytes on the disk. In a text, a byte that is not UTF-8 is written as \\xNN.",
+  "$comment": "gvsh.space/0: what `gvsh space --json` prints. Provisional: it can change without notice until /1. Sizes are bytes; those of areas are what the filesystem counts for each file, so with compression or shared copies (btrfs) they can add up to more than `used`. In a text, a byte that is not UTF-8 is written as \\xNN.",
   "type": "object",
   "additionalProperties": false,
   "required": ["kind", "at", "disks", "areas", "containers", "unmounted_cards", "problems"],
@@ -8,7 +8,7 @@
     "kind": {"const": "gvsh.space/0"},
     "at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+[+]00:00$"},
     "disks": {
-      "$comment": "/tmp is here too when it is a filesystem of its own. What `used` has over its areas was not looked at.",
+      "$comment": "/tmp is here too when it is a filesystem of its own. What `used` has over its areas is not shared out: places that are not looked at, without permission or of the filesystem itself.",
       "type": "array",
       "items": {
         "type": "object",

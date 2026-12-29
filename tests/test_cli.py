@@ -233,6 +233,13 @@ class SpaceTest(unittest.TestCase):
         self.assertEqual(*documents)
 
 
+class InterruptTest(unittest.TestCase):
+    def test_ctrl_c(self):
+        for command in ("check", "space"):
+            with self.subTest(command), mock.patch("gvsh.cli.detect", side_effect=KeyboardInterrupt):
+                self.assertEqual(run(command), (130, "", ""))
+
+
 class SmokeTest(unittest.TestCase):
     def run_process(self, *argv, **environ):
         return subprocess.run(

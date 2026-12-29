@@ -58,7 +58,7 @@ class _Page:
         return ", ".join(items)
 
     def _disk(self, disk: Space) -> Iterator[str]:
-        """The disk and, largest first, its owners; what has none and what was not looked at go last."""
+        """The disk and, largest first, its owners; what has none and what is not shared out go last."""
         texts = self._texts
         yield texts(
             "space.disk",
@@ -66,8 +66,6 @@ class _Page:
             **{name: size(getattr(disk, name), texts) for name in ("used", "total", "available")},
         )
         usages = [usage for usage in self._found.areas if usage.disk == disk.target and usage.size > 0]
-        if not usages:
-            return
         shown, others = _largest(
             _add_up((usage.area.owner, usage.size) for usage in usages if usage.area.owner), OWNERS_SHOWN
         )
@@ -87,13 +85,14 @@ class _Page:
         rest = disk.used - sum(usage.size for usage in usages)
         if rest > 0:
             yield self._line(rest, texts("space.rest"))
+        elif rest < 0:
+            yield f"  {texts('space.over')}"
 
     def _classes(self) -> Iterator[str]:
-        areas = self._found.areas
-        if not areas:
+        sums = _add_up((usage.area.area_class, usage.size) for usage in self._found.areas if usage.size > 0)
+        if not sums:
             return
         yield self._texts("space.classes")
-        sums = _add_up((usage.area.area_class, usage.size) for usage in areas)
         for area_class in (*AreaClass, None):
             if area_class in sums:
                 yield self._line(sums[area_class], self._class(area_class))
@@ -123,7 +122,12 @@ class _Page:
     def _unseen(self) -> Iterator[str]:
         found, texts = self._found, self._texts
         lines = [texts("space.no_card", slot=plain(slot)) for slot in found.unmounted_cards]
-        unread = {usage.area.path: usage.unread for usage in found.areas if usage.unread}
+        # Without a disk it was not entered on purpose, so it is not said to take more.
+        elsewhere = [usage.area.path for usage in found.areas if usage.unread and usage.disk is None]
+        lines += [texts("space.elsewhere", path=self._path(path)) for path in elsewhere[:AREAS_SHOWN]]
+        if len(elsewhere) > AREAS_SHOWN:
+            lines.append(texts("space.more", count=len(elsewhere) - AREAS_SHOWN))
+        unread = {usage.area.path: usage.unread for usage in found.areas if usage.unread and usage.disk is not None}
         shown, others = _largest(unread, AREAS_SHOWN)
         lines += [texts("space.unread", path=self._path(path), count=count) for path, count in shown]
         if others:

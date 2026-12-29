@@ -19,6 +19,8 @@ from gvsh.platforms import detect
 from gvsh.texts import SUPPORTED, Texts, choose_language
 
 USAGE_ERROR = 2
+# What a shell gives to a command that Ctrl-C stops.
+INTERRUPTED = 130
 
 
 class _UsageError(Exception):
@@ -141,5 +143,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.version:
         print(f"gvsh {__version__}")
     else:
-        _run(args.command, texts, args.json)
+        try:
+            _run(args.command, texts, args.json)
+        except KeyboardInterrupt:
+            return INTERRUPTED
     return 0
