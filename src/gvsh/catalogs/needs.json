@@ -1,0 +1,181 @@
+{
+  "tools": {
+    "bash": {},
+    "blender": {"places": ["~/.local/share/galivelop/blender/5.2.6/blender-5.2.6-linux-x64"], "version": ["--version"]},
+    "cc": {},
+    "claude": {},
+    "cmake": {},
+    "curl": {},
+    "espeak-ng": {},
+    "fc-match": {},
+    "ffmpeg": {},
+    "ffprobe": {},
+    "g++": {},
+    "gh": {},
+    "git": {},
+    "gmod": {},
+    "gvig": {},
+    "gvrun": {},
+    "gvsd": {},
+    "llama-server": {"places": ["~/.local/share/galivelop-code/llama.cpp"]},
+    "node": {"version": ["--version"]},
+    "npm": {},
+    "nvidia-smi": {},
+    "ollama": {},
+    "pkg-config": {},
+    "podman": {},
+    "python3": {"version": ["--version"]},
+    "rsvg-convert": {},
+    "rustup": {"places": ["~/.cargo/bin"], "version": ["toolchain", "list"]},
+    "shellcheck": {},
+    "unzip": {},
+    "uv": {},
+    "vulkaninfo": {},
+    "whisper-cli": {}
+  },
+  "services": {"ollama": {"port": 11434}},
+  "repos": [
+    {"repo": "galivelop-ade", "read": "2026-12-29", "needs": [
+      {"tool": "git", "use": "run", "source": "crates/gvade-core/src/git.rs"},
+      {"tool": "rustup", "use": "build", "version": "==1.100.1", "source": "rust-toolchain.toml"},
+      {"tool": "cc", "use": "build", "box": "gvade-build", "source": "docs/build.md"},
+      {"tool": "pkg-config", "use": "build", "box": "gvade-build", "source": "docs/build.md"},
+      {"tool": "claude", "use": "extra", "source": "crates/gvade-core/src/agent/claude.rs"},
+      {"tool": "gh", "use": "extra", "source": "crates/gvade-core/src/github/run.rs"},
+      {"tool": "gvrun", "use": "extra", "source": "crates/gvade-core/src/gpu.rs"},
+      {"service": "ollama", "use": "extra", "source": "crates/gvade-core/src/providers.rs"}
+    ]},
+    {"repo": "galivelop-anime-generator", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.11", "source": "README.md"},
+      {"tool": "blender", "use": "run", "version": "==5.2.6", "source": "gvag/motor.json"},
+      {"tool": "ffmpeg", "use": "run", "source": "README.md"},
+      {"tool": "git", "use": "run", "source": "gvag/biblioteca.py"},
+      {"tool": "gvrun", "use": "run", "source": "gvag/tandas.py"},
+      {"space": "~/.local/share/galivelop/blender", "bytes": 1500000000, "use": "run", "source": "docs/research/3d-en-la-deck.md"}
+    ]},
+    {"repo": "galivelop-artifacts", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "source": "AGENTS.md"},
+      {"tool": "git", "use": "check", "source": ".claude/gw.json"}
+    ]},
+    {"repo": "galivelop-beta-tester", "read": "2026-12-29", "needs": []},
+    {"repo": "galivelop-developer", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "source": null},
+      {"tool": "git", "use": "run", "source": null},
+      {"tool": "ollama", "use": "run", "source": null},
+      {"service": "ollama", "use": "run", "source": null}
+    ]},
+    {"repo": "galivelop-forge", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.8", "source": "pyproject.toml"},
+      {"tool": "gmod", "use": "extra", "source": "gforge/machine_gmod.py"}
+    ]},
+    {"repo": "galivelop-image-generator", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.10", "source": "instalar.sh"},
+      {"tool": "curl", "use": "run", "source": "instalar.sh"},
+      {"tool": "unzip", "use": "run", "source": "instalar.sh"},
+      {"tool": "ffmpeg", "use": "run", "source": "gvig/doctor.py"},
+      {"tool": "ffprobe", "use": "run", "source": "gvig/measure.py"},
+      {"tool": "rsvg-convert", "use": "run", "source": "gvig/doctor.py"},
+      {"tool": "fc-match", "use": "extra", "source": "gvig/brandshop.py"},
+      {"tool": "gvrun", "use": "extra", "source": ".claude/gw.json"},
+      {"space": "~/.local/share/gvig/models", "bytes": 7048000000, "use": "run", "source": "gvig/models.json"},
+      {"service": "ollama", "use": "extra", "source": "gvig/engine_sdcpp.py"}
+    ]},
+    {"repo": "galivelop-marketplace", "read": "2026-12-29", "needs": [
+      {"tool": "node", "use": "run", "version": ">=22.18", "source": "package.json"},
+      {"tool": "npm", "use": "run", "source": "package.json"},
+      {"tool": "python3", "use": "check", "source": "package.json"},
+      {"tool": "rustup", "use": "build", "version": "==1.100.1", "source": "desktop/rust-toolchain.toml"},
+      {"tool": "cc", "use": "build", "box": "gvterm-dev", "source": "desktop/cargo.sh"},
+      {"tool": "git", "use": "extra", "source": "src/brand/sync.ts"}
+    ]},
+    {"repo": "galivelop-model-creator", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.11", "source": "pyproject.toml"},
+      {"tool": "uv", "use": "run", "source": "pyproject.toml"},
+      {"tool": "git", "use": "run", "source": "AGENTS.md"},
+      {"tool": "vulkaninfo", "use": "extra", "source": "src/gvmc/machine.py"},
+      {"tool": "ollama", "use": "extra", "source": "src/gvmc/machine.py"},
+      {"tool": "llama-server", "use": "extra", "source": "src/gvmc/machine.py"}
+    ]},
+    {"repo": "galivelop-models", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.10", "source": "pyproject.toml"},
+      {"tool": "git", "use": "extra", "source": "gmod/export.py"},
+      {"tool": "nvidia-smi", "use": "extra", "source": "gmod/hardware.py"}
+    ]},
+    {"repo": "galivelop-music-generator", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "source": "prototipo/tomas.py"},
+      {"tool": "podman", "use": "run", "source": "prototipo/tomas.py"},
+      {"tool": "ffmpeg", "use": "run", "source": "prototipo/tomas.py"},
+      {"tool": "ffprobe", "use": "run", "source": "prototipo/tomas.py"},
+      {"tool": "git", "use": "run", "source": "prototipo/procedencia.py"},
+      {"tool": "node", "use": "check", "source": ".claude/gw.json"},
+      {"tool": "gvrun", "use": "check", "source": ".claude/gw.json"},
+      {"space": "~/.local/share/galivelop-audio/models", "bytes": 7440000000, "use": "run", "source": "motor/README.md, motor/sa3.md"}
+    ]},
+    {"repo": "galivelop-runtime", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.10", "source": "README.md"},
+      {"tool": "git", "use": "extra", "source": "gvrun/vendor.py"},
+      {"tool": "gmod", "use": "extra", "source": "gvrun/gmod.py"},
+      {"service": "ollama", "use": "extra", "source": "docs/protocol/ollama.md"}
+    ]},
+    {"repo": "galivelop-shared-dealer", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.10", "source": "pyproject.toml"},
+      {"tool": "git", "use": "run", "source": "gvsd/git.py"},
+      {"tool": "rustup", "use": "build", "version": "==1.100.1", "source": "app/rust-toolchain.toml"},
+      {"tool": "cc", "use": "build", "box": "gvade-build", "source": "tools/cargo.sh"},
+      {"tool": "gh", "use": "extra", "source": "gvsd/cli.py"}
+    ]},
+    {"repo": "galivelop-system-health", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.10", "source": "pyproject.toml"},
+      {"tool": "gvrun", "use": "run", "source": "docs/ddd.md"},
+      {"tool": "gmod", "use": "run", "source": "docs/ddd.md"}
+    ]},
+    {"repo": "galivelop-terminal", "read": "2026-12-29", "needs": [
+      {"tool": "claude", "use": "run", "source": "README.md"},
+      {"tool": "git", "use": "run", "source": "README.md"},
+      {"tool": "python3", "use": "check", "source": ".claude/gw.json"},
+      {"tool": "rustup", "use": "build", "version": "==1.100.1", "source": "installer/rust-toolchain.toml"},
+      {"tool": "cc", "use": "build", "box": "gvterm-dev", "source": "installer/cargo.sh"},
+      {"tool": "gh", "use": "extra", "source": "mod/hooks/register.tsx"},
+      {"tool": "curl", "use": "extra", "source": "mod/hooks/register.tsx"},
+      {"tool": "gvsd", "use": "extra", "source": "mod/hooks/register.tsx"},
+      {"service": "ollama", "use": "extra", "source": "mod/hooks/register.tsx"}
+    ]},
+    {"repo": "galivelop-video-generator", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "source": "scripts/copia.py"},
+      {"tool": "git", "use": "run", "source": "scripts/copia.py"},
+      {"tool": "ffmpeg", "use": "run", "source": "scripts/subtitulos.py"},
+      {"tool": "ffprobe", "use": "run", "source": "scripts/imagenes.py"},
+      {"tool": "node", "use": "run", "source": "AGENTS.md"},
+      {"tool": "gvrun", "use": "extra", "source": "AGENTS.md"},
+      {"tool": "gvig", "use": "extra", "source": "scripts/plan.py"}
+    ]},
+    {"repo": "galivelop-voice-generator", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "source": "instalar.sh"},
+      {"tool": "git", "use": "build", "source": "instalar.sh"},
+      {"tool": "cmake", "use": "build", "folders": ["/var/lib/flatpak/runtime/org.freedesktop.Sdk/x86_64/25.08", "~/.local/share/flatpak/runtime/org.freedesktop.Sdk/x86_64/25.08"], "source": "instalar.sh"},
+      {"tool": "g++", "use": "build", "folders": ["/var/lib/flatpak/runtime/org.freedesktop.Sdk/x86_64/25.08", "~/.local/share/flatpak/runtime/org.freedesktop.Sdk/x86_64/25.08"], "source": "instalar.sh"},
+      {"tool": "ffmpeg", "use": "extra", "source": "gvoice/effects.py"},
+      {"tool": "espeak-ng", "use": "extra", "source": "gvoice/espeak.py"},
+      {"tool": "whisper-cli", "use": "extra", "source": "verif/gvoice_check.py"},
+      {"tool": "gvrun", "use": "extra", "source": ".claude/gw.json"},
+      {"space": "~/.local/share/galivelop-voice/models", "bytes": 5410000000, "use": "run", "source": "gvoice/engines/qwentts.json"}
+    ]},
+    {"repo": "galivelop-watch", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.10", "source": "pyproject.toml"}
+    ]},
+    {"repo": "Galivelop-workflow", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.8", "source": "README.md"},
+      {"tool": "bash", "use": "run", "source": "AGENTS.md"},
+      {"tool": "git", "use": "run", "source": "README.md"},
+      {"tool": "claude", "use": "run", "source": "README.md"},
+      {"tool": "gh", "use": "extra", "source": "scripts/ci-status.py"},
+      {"tool": "shellcheck", "use": "check", "source": ".claude/gw.json"},
+      {"tool": "node", "use": "extra", "source": "scripts/front.py"},
+      {"tool": "gvsd", "use": "extra", "source": "scripts/gvsd.py"}
+    ]},
+    {"repo": "galivelop-worlds", "read": "2026-12-29", "needs": [
+      {"tool": "python3", "use": "run", "version": ">=3.10", "source": "pyproject.toml"},
+      {"service": "ollama", "use": "extra", "source": "gworld/ollama.py"}
+    ]}
+  ]
+}

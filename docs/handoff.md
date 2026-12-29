@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-20-necesidades`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-9 fusionada (PR #10); SH-20 sin empezar. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
+| **Fase / tarea** | `0.1` «Ver»: SH-9 fusionada (PR #10); SH-20 a medias: hecho el catálogo `src/gvsh/catalogs/needs.json` (20 repos, sin código que lo lea aún); en curso, las lecturas de plataforma (`program`, `place`, `listening`, `boxes`); falta el contexto `gvsh.needs`, la orden, el esquema, los textos y la revisión. Presupuesto de compactaciones: 1. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
 | **Último punto estable** | `version/0.1.0` con SH-9 fusionada y el CI de su PR en verde |
-| **Siguiente paso** | SH-20: catálogo de necesidades (`gvsh.need/0`) con lo que hoy usa cada repo, y `gvsh needs` |
+| **Siguiente paso** | SH-20: acabar las lecturas de plataforma y, sobre ellas, `gvsh needs [<repo>]` con `gvsh.need/0`: herramienta, sitio o servicio; `met`, `missing` o `unknown` con su motivo. Lo que solo está en un contenedor sale `unknown`. Luego revisión y PR a `version/0.1.0` |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
