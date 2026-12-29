@@ -6,10 +6,12 @@ It is the slow part, so several processes share it: threads would take turns, be
 import contextlib
 import multiprocessing
 import os
+import posixpath
 import re
 import signal
 from collections.abc import Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from typing import NamedTuple, TypeVar
 
@@ -29,6 +31,18 @@ SHARE = 32
 # https://bford.info/cachedir/
 CACHE_TAG = "CACHEDIR.TAG"
 CACHE_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
+# The tag is also in caches of downloads, so it is not enough to say that a cache comes back by itself.
+REBUILT_CACHES = frozenset({".mypy_cache", ".pytest_cache", ".ruff_cache"})
+CARGO_TARGET = ".rustc_info.json"
+# All that a virtual environment has at its top: with anything else, somebody works in it.
+VENV = "pyvenv.cfg"
+VENV_FOLDERS = frozenset({"bin", "etc", "include", "lib", "lib64", "share"})
+VENV_FILES = frozenset({VENV, "pyvenv.cfg.bak", ".gitignore", ".lock", CACHE_TAG})
+# From <linux/prctl.h>.
+PR_SET_PDEATHSIG = 1
+# Seconds that a process has to end once it is told to: to stop what it runs, or to finish handing over a result.
+STOP_SECONDS = 5
+HAND_OVER_SECONDS = 0.2
 
 
 @dataclass
@@ -92,34 +106,66 @@ class Walker:
 
     def _refine(self, area: Area, path: str, folder: Folder) -> Area:
         """The area of a directory, which what is in it can tell apart from the one around."""
+        is_clone = ".git" in folder.folders
+        # A worktree or a submodule.
+        is_linked = ".git" in folder.files
         if area.owner is None or area.owner.kind is OwnerKind.PERSON:
-            if ".git" in folder.folders or ".git" in folder.files:
+            if is_clone or is_linked:
                 return Area(path, Owner(OwnerKind.REPO, self._repo(path, folder)), AreaClass.OUTPUT)
-        elif _is_work(area):
-            # A virtual environment can carry the tag of the caches too, but it does not come back by itself.
-            if "pyvenv.cfg" in folder.files:
+        elif area.owner.kind is OwnerKind.REPO:
+            if _is_work(area) and path == area.path:
+                # The top of a repo is never less than its work.
+                return area
+            if is_clone:
+                return Area(path, Owner(OwnerKind.REPO, self._repo(path, folder)), AreaClass.OUTPUT)
+            if is_linked:
+                # It can have changes that are nowhere else, also inside something that can be made again.
+                return area if _is_work(area) else Area(path, area.owner, AreaClass.OUTPUT)
+            if _is_work(area) and not folder.unread:
+                return self._made(area, path, folder)
+        return area
+
+    def _made(self, area: Area, path: str, folder: Folder) -> Area:
+        """The area of a directory in the work of a repo: apart if a tool made it."""
+        # A virtual environment can carry the tag of the caches too, but it does not come back by itself.
+        if VENV in folder.files:
+            if VENV_FOLDERS.issuperset(folder.folders) and VENV_FILES.issuperset(folder.files):
                 return Area(path, area.owner, AreaClass.DOWNLOADABLE)
-            if CACHE_TAG in folder.files and self._text(f"{path}/{CACHE_TAG}").startswith(CACHE_SIGNATURE):
-                return Area(path, area.owner, AreaClass.REGENERABLE)
+        elif CACHE_TAG in folder.files and self._text(f"{path}/{CACHE_TAG}").startswith(CACHE_SIGNATURE):
+            is_rebuilt = CARGO_TARGET in folder.files or posixpath.basename(path) in REBUILT_CACHES
+            return Area(path, area.owner, AreaClass.REGENERABLE if is_rebuilt else None)
         return area
 
     def _repo(self, path: str, folder: Folder) -> str:
         """The name of a repo: that of its remote `origin`, because a clone can be in a directory of any name."""
+        git = f"{path}/.git"
         if ".git" in folder.files:
-            # Made with `git worktree`: it says where the main one is.
-            main = re.match(r"gitdir: (/.+)/\.git/worktrees/[^/\n]+\n?\Z", self._text(f"{path}/.git"))
-            path = main[1] if main else path
-        section = re.search(r'^\[remote "origin"\]\n((?:[^\[].*\n?)*)', self._text(f"{path}/.git/config"), re.MULTILINE)
-        url = re.search(r"^\s*url\s*=\s*(.+?)/*\s*$", section[1], re.MULTILINE) if section else None
-        # Only its last part: an address can carry a password.
-        name = re.split(r"[/:]", url[1])[-1].removesuffix(".git") if url else ""
-        return path.rpartition("/")[2] if name in ("", ".", "..") else name
+            # Made with `git worktree`: it says where the main one is, which can be a bare one, `<name>.git`.
+            pointer = re.match(r"gitdir: ([^\n\0]+)\n?\Z", self._text(git))
+            target = posixpath.normpath(posixpath.join(path, pointer[1])) if pointer else ""
+            main = re.fullmatch(r"(/.+\.git)/worktrees/[^/]+", target)
+            if main:
+                git = main[1]
+                path = git.removesuffix(".git").rstrip("/")
+        section = re.search(r'^\[remote "origin"\]\n((?:[^\[].*\n?)*)', self._text(f"{git}/config"), re.MULTILINE)
+        url = re.search(r"^\s*url\s*=\s*(.+?)\s*$", section[1], re.MULTILINE) if section else None
+        name = _last_part(url[1]) if url else ""
+        return posixpath.basename(path) if name in ("", ".", "..") else name
 
     def _text(self, path: str) -> str:
         try:
             return self._platform.text(path)
         except ReadError:
             return ""
+
+
+def _last_part(url: str) -> str:
+    """The name at the end of the address of a repo; empty without one. The rest can carry a password or a token."""
+    address = re.split(r"[?#]", url)[0]
+    before, scheme, after = address.partition("://")
+    rest = (after if scheme else before).rpartition("@")[2]
+    route = rest.partition("/")[2] if scheme else rest
+    return re.split(r"[/:]", route.rstrip("/"))[-1].removesuffix(".git")
 
 
 def _is_work(area: Area) -> bool:
@@ -129,43 +175,134 @@ def _is_work(area: Area) -> bool:
 # Of each process: it inherits them, because a platform cannot be sent to it.
 _walker: Walker
 _aside: Callable[[], object]
+_is_working = False
+_is_ending = False
 
 
-def _start(walker: Walker, aside: Callable[[], object]) -> None:
+def _start(walker: Walker, aside: Callable[[], object], parent: int) -> None:
     global _walker, _aside
     _walker, _aside = walker, aside
+    _end_with(parent)
+    signal.signal(signal.SIGALRM, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, _end)
     # Ctrl-C reaches every process: the main one stops the others.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     with contextlib.suppress(OSError):
         os.nice(NICENESS)
 
 
+def _end_with(parent: int) -> None:
+    """Have this process told to end when `parent` does, however it does; where that cannot be asked, go on."""
+    with contextlib.suppress(ImportError, AttributeError, OSError):
+        # Python can be built without it.
+        import ctypes
+
+        ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGTERM))
+    if os.getppid() != parent:
+        # It ended before it was asked.
+        os._exit(1)
+
+
+def _end(*_: object) -> None:
+    """End this process. An exception lets what it is doing stop the command that it runs.
+
+    Between tasks it can be handing over a result, and half of one would leave the main process waiting for the rest.
+    """
+    global _is_ending
+    if _is_ending:
+        return
+    _is_ending = True
+    # The alarm ends the process if nothing else does.
+    signal.setitimer(signal.ITIMER_REAL, STOP_SECONDS if _is_working else HAND_OVER_SECONDS)
+    if _is_working:
+        _stop_commands()
+        raise SystemExit(1)
+
+
+def _stop_commands() -> None:
+    """Kill what this process runs: one that is only just starting has nobody yet who would do it on the exception."""
+    main = os.getpid()
+    with contextlib.suppress(OSError), open(f"/proc/{main}/task/{main}/children", encoding="ascii") as children:
+        for child in map(int, children.read().split()):
+            with contextlib.suppress(ProcessLookupError):
+                if os.getpgid(child) == child:
+                    os.killpg(child, signal.SIGKILL)
+                else:
+                    os.kill(child, signal.SIGKILL)
+
+
+def _work(task: Callable[[], T]) -> T:
+    """Run a task of the pool, which would catch the exception that ends the process and go on."""
+    global _is_working
+    try:
+        _is_working = True
+        if _is_ending:
+            os._exit(1)
+        return task()
+    except SystemExit:
+        os._exit(1)
+    finally:
+        _is_working = False
+
+
 def _walk(steps: list[Step]) -> tuple[dict[Area, Tally], list[Step]]:
-    return _walker.walk(steps)
+    return _work(lambda: _walker.walk(steps))
 
 
 def _run_aside() -> object:
-    return _aside()
+    return _work(_aside)
 
 
 def walk(walker: Walker, steps: Iterable[Step], aside: Callable[[], T]) -> tuple[dict[Area, Tally], T]:
-    """What each area takes from `steps` down, and what `aside` gives, which runs meanwhile."""
+    """What each area takes from `steps` down, and what `aside` gives, which runs meanwhile.
+
+    If a process is killed, as when memory runs out, the others end too. What was added up stays, and what was left
+    counts as unread: to walk it again could take the memory again.
+    """
     tallies: dict[Area, Tally] = {}
+    running: dict[Future, list[Step]] = {}
+
+    def share(steps: list[Step]) -> None:
+        try:
+            running[pool.submit(_walk, steps)] = steps
+        except BrokenProcessPool:
+            lose(steps)
+
+    def lose(steps: list[Step]) -> None:
+        for step in steps:
+            tallies.setdefault(step.area, Tally()).unread += 1
+
+    others = multiprocessing.active_children()
     context = multiprocessing.get_context("fork")
-    pool = ProcessPoolExecutor(WORKERS + 1, context, _start, (walker, aside))
+    pool = ProcessPoolExecutor(WORKERS + 1, context, _start, (walker, aside, os.getpid()))
     try:
         beside = pool.submit(_run_aside)
-        running: set[Future] = {pool.submit(_walk, [step]) for step in steps}
+        for step in steps:
+            share([step])
         while running:
-            done, running = wait(running, return_when=FIRST_COMPLETED)
-            for future in done:
-                found, left = future.result()
+            for future in wait(running, return_when=FIRST_COMPLETED).done:
+                shared = running.pop(future)
+                try:
+                    found, left = future.result()
+                except BrokenProcessPool:
+                    lose(shared)
+                    continue
                 for area, tally in found.items():
                     total = tallies.setdefault(area, Tally())
                     total.size += tally.size
                     total.unread += tally.unread
                     total.links.update(tally.links)
-                running |= {pool.submit(_walk, left[at : at + SHARE]) for at in range(0, len(left), SHARE)}
-        return tallies, beside.result()
+                for at in range(0, len(left), SHARE):
+                    share(left[at : at + SHARE])
+        try:
+            return tallies, beside.result()
+        except BrokenProcessPool:
+            return tallies, aside()
+    except BaseException:
+        # The pool would wait for what they are doing.
+        for process in multiprocessing.active_children():
+            if process not in others:
+                process.terminate()
+        raise
     finally:
         pool.shutdown(cancel_futures=True)
