@@ -16,6 +16,8 @@
     es de 6,2 GB y el sistema de archivos, de 7,8 (`quotactl_fd` y `statvfs`, 2026-12-29).
   - El porcentaje de `df` es `used / (used + available)`, no `used / total`: hay bloques reservados.
   - Las unidades fallidas salen una a una (74 en la Deck, `systemctl --failed`, 2026-12-29): hay que agruparlas.
+  - Una lectura ilegible no siempre es una alarma: antes de Linux 5.14 la cuota de `/tmp` lo es siempre, y las unidades
+    de usuario lo son fuera de una sesión (sin `XDG_RUNTIME_DIR` ni el bus de usuario).
 - (2026-12-29) Para SH-10: ningún test cubre el empaquetado (el punto de entrada y que el wheel lleve `locales/*.json`).
 
 ## Decidido

@@ -1,8 +1,10 @@
 """What a machine answers to a call and not in a file: filesystem space, quotas and commands that only read."""
 
+import contextlib
 import ctypes
 import errno
 import os
+import signal
 import struct
 import subprocess
 from pathlib import Path
@@ -60,10 +62,20 @@ class Host:
 
     def run(self, *command: str) -> str:
         """The output of a command that changes nothing; failing or taking too long is an OSError too."""
-        try:
-            done = subprocess.run(
-                command, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=COMMAND_SECONDS
-            )
-        except subprocess.SubprocessError as error:
-            raise OSError(errno.EIO, str(error)) from None
-        return done.stdout.decode("utf-8", "surrogateescape")
+        # In a session of its own, so that its own children can be killed with it.
+        with subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
+        ) as process:
+            try:
+                output, _ = process.communicate(timeout=COMMAND_SECONDS)
+            except BaseException as error:
+                # ProcessLookupError: all of them are gone already.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                if isinstance(error, subprocess.TimeoutExpired):
+                    raise OSError(errno.EIO, str(error)) from None
+                raise
+        if process.returncode:
+            raise OSError(errno.EIO, str(subprocess.CalledProcessError(process.returncode, command)))
+        return output.decode("utf-8", "surrogateescape")

@@ -2,8 +2,13 @@
 
 import errno
 import os
+import re
+import signal
 import struct
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -210,11 +215,38 @@ class MountTest(MachineCase):
             "2 0 8:2 / /b rw shared:1 master:2 propagate_from:3 unbindable - ext4 /dev/b ro,errors=remount-ro\n"
             "3 0 8:3 / /a ro,nosuid - ext4 /dev/c rw\n"
         )
+        # The second /a covers the first one.
         self.mounts(text, (
-            Mount("/a", "/dev/a", "ext4", "8:1", "/", False),
             Mount("/b", "/dev/b", "ext4", "8:2", "/", True),
             Mount("/a", "/dev/c", "ext4", "8:3", "/", True),
         ))
+
+    def visible(self, text, expected):
+        """The sources of the mounts that are visible."""
+        self.on({"proc/self/mountinfo": text}, lambda p: self.assertEqual([m.source for m in p.mounts()], expected))
+
+    def test_mounted_over_a_parent_directory(self):
+        text = (
+            "1 0 8:1 / / rw - ext4 /dev/root rw\n"
+            "2 1 8:2 / /mnt/data rw - ext4 /dev/below rw\n"
+            "3 1 0:3 / /mnt rw - tmpfs over rw\n"
+        )
+        self.visible(text, ["/dev/root", "over"])
+
+    def test_root_listed_after_what_is_on_it(self):
+        text = (
+            "25 31 0:2 / /proc rw - proc proc rw\n"
+            "26 31 8:2 / /home rw - ext4 /dev/home rw\n"
+            "31 2 8:1 / / rw - ext4 /dev/root rw\n"
+        )
+        self.visible(text, ["proc", "/dev/home", "/dev/root"])
+
+    def test_stacked_on_one_target(self):
+        root = "1 1 8:1 / / rw - ext4 /dev/root rw\n"
+        below, above = "2 1 8:2 / /x rw - ext4 /dev/below rw\n", "3 2 8:3 / /x rw - ext4 /dev/above rw\n"
+        for label, text in (("in order", below + above), ("out of order", above + below)):
+            with self.subTest(label):
+                self.visible(root + text, ["/dev/root", "/dev/above"])
 
     def test_escapes_and_bytes(self):
         raw = b"/x\xff".decode("utf-8", "surrogateescape")
@@ -222,7 +254,9 @@ class MountTest(MachineCase):
         self.mounts(text, (Mount("/m/a b\tc\nd\\040\u00f1\u00a0\u2028", raw + " y", "ext4", "8:1", "/s t", False),))
 
     def test_failures(self):
-        for text in ("1 0 8:1 / /a rw ext4 /dev/a rw\n", "1 0 8:1 / /a rw - ext4\n", "rubbish\n"):
+        line = "8:1 / /a rw - ext4 /dev/a rw\n"
+        texts = ["1 0 8:1 / /a rw ext4 /dev/a rw\n", "1 0 8:1 / /a rw - ext4\n", "rubbish\n"]
+        for text in texts + [f"x 0 {line}", f"1 -1 {line}"]:
             with self.subTest(text=text):
                 self.on({"proc/self/mountinfo": text}, lambda p: self.assertFails(
                     p.mounts, "/proc/self/mountinfo", Reason.MALFORMED))
@@ -256,6 +290,10 @@ class SpaceTest(MachineCase):
             ("tmpfs", "2 1 0:3 / /x rw - tmpfs tmpfs rw\n", ["/"]),
             ("network", "2 1 0:3 / /x rw - nfs4 server:/dev/x rw\n", ["/"]),
             ("image", "2 1 7:0 / /x ro - squashfs /dev/loop0 ro\n", ["/"]),
+            ("erofs image", "2 1 7:0 / /x ro - erofs /dev/loop0 ro\n", ["/"]),
+            ("disc image", "2 1 7:0 / /x ro - iso9660 /dev/loop0 ro\n", ["/"]),
+            ("fuse without a subtype", "2 1 0:3 / /x rw - fuse /dev/fuse rw\n", ["/"]),
+            ("zfs dataset", "2 1 0:3 / /home rw - zfs tank/home rw\n", ["/", "/home"]),
             ("program in fuse", "2 1 0:3 / /x ro - fuse.snapfuse /dev/fuse ro\n", ["/"]),
             ("disk in fuse", "2 1 8:1 / /x rw - fuseblk /dev/sda1 rw\n", ["/", "/x"]),
             ("read-only disk", "2 1 8:1 / /x ro - ext4 /dev/sda1 ro\n", ["/", "/x"]),
@@ -271,6 +309,27 @@ class SpaceTest(MachineCase):
         self.targets("2 1 8:1 / /x rw - ext4 /dev/sda1 rw\n", ["/", "/x"])
         self.targets(
             "2 1 0:20 /@home /home rw - btrfs /dev/a rw\n1 0 0:20 /@ / rw - btrfs /dev/a rw\n", ["/"])
+
+    def test_a_disk_answers_at_any_of_its_targets(self):
+        files = {"proc/self/mountinfo": (
+            "1 0 0:9 / / rw - overlay overlay rw\n"
+            "2 1 8:1 /d /y rw - ext4 /dev/a rw\n"
+            "3 1 8:1 / /x rw - ext4 /dev/a rw\n"
+        )}
+        size = (9, 5, 4, 0, 0)
+        cases = [
+            ("the second answers", {"/": size, "/x": failure(errno.EACCES), "/y": size}, ["/", "/y"], []),
+            ("none does", {"/": size, "/x": failure(errno.EACCES)}, ["/"], [("/x", Reason.DENIED)]),
+        ]
+        for label, spaces, targets, failures in cases:
+            with self.subTest(label):
+
+                def check(platform):
+                    listing = platform.disks()
+                    self.assertEqual([space.target for space in listing.items], targets)
+                    self.assertEqual(problems(listing), failures)
+
+                self.on(files, check, host=SimulatedHost(spaces))
 
     def test_one_failure_does_not_hide_the_rest(self):
         host = deck_host()
@@ -377,6 +436,86 @@ class HostTest(unittest.TestCase):
             Host().run("gvsh-no-such-program")
         with mock.patch.object(host_module, "COMMAND_SECONDS", 0.2), self.assertRaisesRegex(OSError, "timed out"):
             Host().run(*python, "import time; time.sleep(30)")
+
+
+class CommandTest(unittest.TestCase):
+    """Nothing that a command started outlives it when it is given up."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.note = Path(directory.name) / "pid"
+        self.dead = False
+        self.addCleanup(self.kill_survivor)
+        # A shell that leaves its grandchild's pid in the note and waits for it.
+        self.command = ("/bin/sh", "-c", 'sleep 30 & echo $! > "$0"; wait', str(self.note))
+
+    def pid(self):
+        text = self.note.read_text() if self.note.exists() else ""
+        return int(text) if text.endswith("\n") else None
+
+    def kill_survivor(self):
+        if not self.dead and self.pid() is not None and self.alive(self.pid()):
+            os.kill(self.pid(), signal.SIGKILL)
+
+    @staticmethod
+    def alive(pid):
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
+        except (FileNotFoundError, ProcessLookupError):
+            return False
+        return state not in ("Z", "X")
+
+    def assertGrandchildDies(self):
+        deadline = time.monotonic() + 2
+        while self.alive(self.pid()) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(self.alive(self.pid()), "the grandchild is still running")
+        self.dead = True
+
+    def test_timeout(self):
+        with mock.patch.object(host_module, "COMMAND_SECONDS", 1), self.assertRaisesRegex(OSError, "timed out"):
+            Host().run(*self.command)
+        self.assertGrandchildDies()
+
+    def test_interrupted(self):
+        def interrupt(process, *args, **kwargs):
+            deadline = time.monotonic() + 5
+            while self.pid() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(subprocess.Popen, "communicate", interrupt), self.assertRaises(KeyboardInterrupt):
+            Host().run(*self.command)
+        self.assertGrandchildDies()
+
+
+def options_of_tmp():
+    """The options of the visible /tmp mount, none if /tmp is not a mount."""
+    lines = [line.split(" ") for line in Path("/proc/self/mountinfo").read_text(errors="replace").split("\n")]
+    stack = [fields for fields in lines if fields[4:5] == ["/tmp"]]
+    covered = {fields[1] for fields in stack}
+    return [option for fields in stack if fields[0] not in covered for option in f"{fields[5]},{fields[-1]}".split(",")]
+
+
+class RealMachineTest(unittest.TestCase):
+    """What only the running machine can show: that the calls and commands used are the right ones."""
+
+    def test_quota(self):
+        if any(Path(mark).exists() for mark in ("/.dockerenv", "/run/.containerenv")):
+            self.skipTest("a container may forbid quotactl_fd")
+        if tuple(map(int, re.match(r"(\d+)\.(\d+)", os.uname().release).groups())) < (5, 14):
+            self.skipTest("quotactl_fd needs Linux 5.14")
+        quota = Host().quota("/tmp")
+        if "usrquota" in options_of_tmp():
+            self.assertIsNotNone(quota)
+            limit, used = quota
+            self.assertGreater(limit, 0)
+            self.assertGreaterEqual(used, 0)
+
+    @unittest.skipUnless(os.path.isdir("/run/systemd/system"), "systemd is not running")
+    def test_failed_units(self):
+        self.assertIn("system", [item.manager for item in detect().failed_units().items])
 
 
 class TemperatureTest(MachineCase):

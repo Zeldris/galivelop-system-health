@@ -176,7 +176,7 @@ class Linux:
         return Memory(*sizes, source=MEMINFO)
 
     def mounts(self) -> tuple[Mount, ...]:
-        """Mounts in the kernel's order: when a target repeats, the last one is the visible one."""
+        """The visible mounts, in the kernel's order: none that another one covers, at its target or above."""
         mounts = []
         # Split on the kernel's separators only: a path may hold other Unicode spaces and line breaks.
         for line in self._read(MOUNTINFO).split("\n"):
@@ -189,7 +189,11 @@ class Linux:
                 fstype, source, super_options = fields[separator + 1 : separator + 4]
             except ValueError:
                 raise ReadError(MOUNTINFO, Reason.MALFORMED) from None
-            mounts.append(
+            if not all(number.isascii() and number.isdigit() for number in fields[:2]):
+                raise ReadError(MOUNTINFO, Reason.MALFORMED)
+            mounts.append((
+                int(fields[0]),
+                int(fields[1]),
                 Mount(
                     target=_unescape(fields[4]),
                     source=_unescape(source),
@@ -197,32 +201,62 @@ class Linux:
                     device=fields[2],
                     subtree=_unescape(fields[3]),
                     read_only="ro" in fields[5].split(",") or "ro" in super_options.split(","),
-                )
-            )
-        return tuple(mounts)
+                ),
+            ))
+        return self._visible(mounts)
+
+    @staticmethod
+    def _visible(mounts: list[tuple[int, int, Mount]]) -> tuple[Mount, ...]:
+        """Those of these (id, parent id, mount) that a walk to their own target ends on.
+
+        Ids and list order say nothing about which covers which: only the parents do.
+        """
+        listed = {number for number, _, _ in mounts}
+        index = {}
+        for number, parent, mount in mounts:
+            above = parent if parent in listed and parent != number else None
+            index[above, mount.target] = number, mount
+
+        def reached(target: str) -> Mount | None:
+            parts = target.split("/")
+            prefixes = ["/"] + ["/".join(parts[:end]) for end in range(2, len(parts) + 1) if target != "/"]
+            current, found = None, None
+            for prefix in prefixes:
+                while (current, prefix) in index:
+                    current, found = index[current, prefix]
+            return found
+
+        return tuple(mount for _, _, mount in mounts if reached(mount.target) is mount)
 
     def disks(self) -> Listing[Space]:
         """The mounted disks, each once however many times it is mounted, `/` first; raises ReadError.
 
-        A mount counts by its source, so an automount still waiting or a network share is never touched. `/`
-        always counts: in a container, or with ZFS, its source is not a device.
+        A mount counts by its source, so an automount still waiting or a network share is never touched; ZFS,
+        whose sources are dataset names, counts by its type. `/` always counts: in a container its source is not a
+        device. A disk answers at the first of its targets that can be asked.
         """
-        visible = {mount.target: mount for mount in self.mounts()}
-        chosen: dict[str, str] = {}
-        for mount in sorted(visible.values(), key=lambda mount: (mount.target != "/", mount.subtree != "/")):
-            disk = mount.source.startswith("/dev/") and mount.fstype not in IMAGES
-            if mount.target == "/" or (disk and not mount.fstype.startswith("fuse.")):
-                chosen.setdefault(mount.device, mount.target)
-        targets = list(chosen.values())
-        if "/" not in visible:
-            targets.insert(0, "/")
+        mounts = self.mounts()
+        chosen: dict[str, list[str]] = {}
+        for mount in sorted(mounts, key=lambda mount: (mount.target != "/", mount.subtree != "/")):
+            disk = mount.fstype == "zfs" or (mount.source.startswith("/dev/") and mount.fstype not in IMAGES)
+            # "fuse" and "fuse.*" are programs; "fuseblk" is a disk.
+            if mount.target == "/" or (disk and mount.fstype.partition(".")[0] != "fuse"):
+                chosen.setdefault(mount.device, []).append(mount.target)
+        disks = list(chosen.values())
+        if all(mount.target != "/" for mount in mounts):
+            disks.insert(0, ["/"])
         items = []
         problems = []
-        for target in targets:
-            try:
-                items.append(self._space(target))
-            except ReadError as error:
-                problems.append(error)
+        for targets in disks:
+            failed = []
+            for target in targets:
+                try:
+                    items.append(self._space(target))
+                    break
+                except ReadError as error:
+                    failed.append(error)
+            else:
+                problems.append(failed[0])
         return Listing(tuple(items), tuple(problems))
 
     def temporary(self) -> Space:

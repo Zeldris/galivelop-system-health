@@ -195,7 +195,7 @@ class Platform(Protocol):
         """Memory and swap; raises ReadError."""
 
     def mounts(self) -> tuple[Mount, ...]:
-        """Mounts in the kernel's order: when a target repeats, the last one is the visible one. Raises ReadError."""
+        """The visible mounts, in the kernel's order: none that another one covers. Raises ReadError."""
 
     def disks(self) -> Listing[Space]:
         """The mounted disks, each once however many times it is mounted, `/` first; raises ReadError."""
