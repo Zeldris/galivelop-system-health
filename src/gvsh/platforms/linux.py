@@ -1,5 +1,6 @@
 """Adapter for any Linux: reads /proc and /sys under a root, which tests point at a simulated machine."""
 
+import errno
 import json
 import os
 import re
@@ -16,12 +17,14 @@ from gvsh.platforms.model import (
     ContainerUsage,
     FailedUnits,
     Folder,
+    GraphicsUse,
     Kernel,
     Layer,
     Listing,
     Memory,
     Mount,
     Place,
+    Pressure,
     Quota,
     ReadError,
     Reason,
@@ -35,6 +38,12 @@ T = TypeVar("T")
 OS_RELEASE = ("/etc/os-release", "/usr/lib/os-release")
 KERNEL = "/proc/sys/kernel/osrelease"
 MEMINFO = "/proc/meminfo"
+PROC = "/proc"
+PRESSURE = "/proc/pressure"
+PRESSURE_RESOURCES = ("cpu", "io", "memory")
+# The total is a 64-bit counter: 20 digits at most.
+PRESSURE_LINE = re.compile(r"(some|full) avg10=[0-9.]+ avg60=[0-9.]+ avg300=[0-9.]+ total=([0-9]{1,20})")
+DRM = "/sys/class/drm"
 MOUNTINFO = "/proc/self/mountinfo"
 HWMON = "/sys/class/hwmon"
 POWER_SUPPLY = "/sys/class/power_supply"
@@ -209,6 +218,67 @@ class Linux:
                 raise ReadError(MEMINFO, Reason.MALFORMED)
             sizes.append(int(parts[0]) * 1024)
         return Memory(*sizes, source=MEMINFO)
+
+    def pressure(self) -> Listing[Pressure]:
+        """The stall totals by resource; empty without PSI, built out or booted with psi=0."""
+        if self._probe(PRESSURE, lambda *_: True) is Answer.NO and self._path(PROC).is_dir():
+            return Listing(())
+        items = []
+        problems = []
+        for resource in PRESSURE_RESOURCES:
+            source = f"{PRESSURE}/{resource}"
+            try:
+                found = self._stalls(source)
+            except ReadError as error:
+                problems.append(error)
+                continue
+            if found is not None:
+                items.append(Pressure(resource, found["some"], found.get("full"), source))
+        return Listing(tuple(items), tuple(problems))
+
+    def _stalls(self, source: str) -> dict[str, int] | None:
+        """The totals of a pressure file by kind, None if the kernel has PSI off; raises ReadError."""
+
+        def read(path: Path) -> bytes | None:
+            try:
+                return path.read_bytes()
+            except OSError as error:
+                if error.errno != errno.EOPNOTSUPP:
+                    raise
+                return None
+
+        content = self._access(source, read)
+        if content is None:
+            return None
+        # The kernel ends every line: without that the last number may be cut short.
+        *lines, rest = content.decode("utf-8", "surrogateescape").split("\n")
+        found: dict[str, int] = {}
+        for line in lines:
+            match = PRESSURE_LINE.fullmatch(line)
+            if match is None or match[1] in found or int(match[2]) >= 2**64:
+                raise ReadError(source, Reason.MALFORMED)
+            found[match[1]] = int(match[2])
+        if rest or "some" not in found:
+            raise ReadError(source, Reason.MALFORMED)
+        return found
+
+    def graphics_use(self) -> Listing[GraphicsUse]:
+        """The GPUs that say how busy they are, by number; amdgpu does, and fails with EBUSY while suspended."""
+        problems: list[ReadError] = []
+        items = []
+        for name in self._class_entries(DRM, problems):
+            # "card0-DP-1" and the like are its connectors.
+            if not re.fullmatch(r"card[0-9]+", name):
+                continue
+            source = f"{DRM}/{name}/device/gpu_busy_percent"
+            percent = self._number(source, problems)
+            if percent is None:
+                continue
+            if not 0 <= percent <= 100:
+                problems.append(ReadError(source, Reason.MALFORMED))
+                continue
+            items.append(GraphicsUse(name, percent, source))
+        return Listing(tuple(items), tuple(problems))
 
     def mounts(self) -> tuple[Mount, ...]:
         """The visible mounts, in the kernel's order: none that another one covers, at its target or above."""
