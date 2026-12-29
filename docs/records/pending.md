@@ -12,6 +12,12 @@
   con su fuente, en el adaptador `steamos`.
 - (2026-12-29) Para SH-42, SH-43 y SH-11: `gvsh.report/0` aún no lleva los repos a los que afecta un hallazgo ni sus
   remedios (DDD §2), y `check` no admite `<repo>`.
+- (2026-12-29) Leves de la revisión de SH-7: dos sensores con el mismo nombre se juzgan aparte, pero el texto de
+  `check` no dice cuál es cuál (el JSON sí, por `source`); `gvsh -- check` funciona en Python 3.14 y es un error de uso
+  en 3.10; una salida cerrada antes de tiempo (`gvsh check | true`) deja un `BrokenPipeError`; el error de orden no
+  reconocida enseña la línea entera y no solo la orden.
+- (2026-12-29) `gvsh check` sale siempre con 0, también con hallazgos críticos: decidir con la persona qué código da
+  antes de que lo use un script.
 - (2026-12-29) Para SH-10: ningún test cubre el empaquetado (el punto de entrada y que el wheel lleve los JSON de `catalogs`, `locales` y
   `schemas`).
 

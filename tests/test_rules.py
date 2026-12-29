@@ -3,7 +3,19 @@
 import unittest
 from datetime import datetime, timezone
 
-from gvsh.diagnosis import METRICS, PROBES, Group, Outcome, Reading, Rule, Severity, Unit, judge, load_rules
+from gvsh.diagnosis import (
+    METRICS,
+    PROBES,
+    Group,
+    Outcome,
+    Reading,
+    Rule,
+    Severity,
+    Unit,
+    Unjudged,
+    judge,
+    load_rules,
+)
 from gvsh.platforms import Reason
 
 NOW = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -22,6 +34,12 @@ def found(readings, rules=None):
     """[(rule, severity, subject)] with the rules of the catalog."""
     findings, _ = judge(readings, rules or load_rules())
     return [(finding.rule, finding.severity, finding.measured.subject) for finding in findings]
+
+
+def not_judged(readings, rules=None):
+    """[(why, subject, quantities of the proof)] with the rules of the catalog."""
+    _, unjudged = judge(readings, rules or load_rules())
+    return [(item.why, item.subject, [r.quantity for r in item.readings]) for item in unjudged]
 
 
 class CatalogTest(unittest.TestCase):
@@ -58,6 +76,9 @@ class SpaceTest(unittest.TestCase):
         full = {"used": 100, "available": 0, "inodes_total": 10, "inodes_available": 0}
         self.assertEqual(found(read("disk", "/", access="read-only", **full)), [])
         self.assertEqual(len(found(read("disk", "/", access="read-write", **full))), 2)
+        # Said once, though neither space nor inodes are judged.
+        self.assertEqual(
+            not_judged(read("disk", "/", access="read-only", **full)), [(Unjudged.READ_ONLY, "/", ["access"])])
 
     def test_quota_of_temporary_files(self):
         cases = [
@@ -80,8 +101,27 @@ class SpaceTest(unittest.TestCase):
         )
 
     def test_nothing_to_divide_by(self):
-        self.assertEqual(found(read("disk", "/", used=0, available=0)), [])
-        self.assertEqual(found(read("swap", total=0, free=0)), [])
+        cases = [
+            (read("disk", "/", used=0, available=0), "/", ["used", "available"]),
+            (read("tmp", "/tmp", used=0, available=0, quota_limit=0, quota_used=0), "/tmp",
+             ["used", "available", "quota-limit", "quota-used"]),
+            (read("memory", total=0, available=0), None, ["total", "available"]),
+            (read("swap", total=0, free=0), None, ["total", "free"]),
+        ]
+        for readings, subject, quantities in cases:
+            with self.subTest(probe=readings[0].probe):
+                self.assertEqual(found(readings), [])
+                self.assertEqual(not_judged(readings), [(Unjudged.NO_ROOM, subject, quantities)])
+
+    def test_nothing_read_is_not_said(self):
+        self.assertEqual(not_judged(read("tmp", "/tmp", quota_limit=100)), [])
+
+    def test_an_empty_room_neither_fills_nor_leaves_room(self):
+        readings = read("tmp", "/tmp", used=0, available=0, quota_limit=1000, quota_used=850)
+        (finding,), unjudged = judge(readings, load_rules())
+        measured = finding.measured
+        self.assertEqual((measured.value, measured.available, unjudged), (85.0, 150, ()))
+        self.assertEqual([r.quantity for r in measured.readings], ["quota-limit", "quota-used"])
 
     def test_inodes(self):
         readings = read("disk", "/home", used=1, available=99, inodes_total=100, inodes_available=4)
@@ -108,7 +148,9 @@ class OtherRulesTest(unittest.TestCase):
             *read("temperature", "c", current=20.0, critical=100.0),
         ]
         findings, unjudged = judge(readings, load_rules())
-        self.assertEqual((findings, [item.subject for item in unjudged]), ((), ["a", "b"]))
+        self.assertEqual(findings, ())
+        self.assertEqual(
+            [(item.subject, item.why) for item in unjudged], [("a", Unjudged.NO_LIMIT), ("b", Unjudged.NO_LIMIT)])
 
     def test_equal_drives_are_judged_apart(self):
         readings = [
@@ -123,6 +165,20 @@ class OtherRulesTest(unittest.TestCase):
             with self.subTest(health=health):
                 readings = read("battery", "BAT1", status="Full", charge=1, health=health)
                 self.assertEqual(found(readings), [("battery-health", severity, "BAT1")] if severity else [])
+
+    def test_battery_without_its_design_capacity(self):
+        readings = [
+            *read("battery", "BAT0", "/status", status="Full"),
+            *read("battery", "BAT0", "/charge", charge=90),
+            *read("battery", "BAT1", health=90.0, charge=1),
+        ]
+        self.assertEqual(not_judged(readings), [(Unjudged.NO_DESIGN_CAPACITY, "BAT0", ["status", "charge"])])
+
+    def test_two_rules_of_a_metric_do_not_repeat_what_is_not_judged(self):
+        rules = [Rule(name, "memory", "memory-used", {INFO: 0}) for name in ("one", "two")]
+        self.assertEqual(
+            not_judged(read("memory", total=0, available=0), rules),
+            [(Unjudged.NO_ROOM, None, ["total", "available"])])
 
     def test_failed_units_are_grouped(self):
         names = ["b.service", "dump@1.service", "dump@2.service", "app-x@y.service"]  # gw-allow-private: systemd units

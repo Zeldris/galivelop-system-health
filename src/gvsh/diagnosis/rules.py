@@ -62,7 +62,9 @@ def judge(readings: Iterable[Reading], rules: Iterable[Rule]) -> tuple[tuple[Fin
         metric = METRICS[rule.metric]
         for measured in metric.measure(reading for reading in read if reading.probe == rule.probe):
             if measured.value is None:
-                unjudged.append(measured)
+                # Two rules of one metric find the same thing.
+                if measured not in unjudged:
+                    unjudged.append(measured)
                 continue
             for severity, threshold in rule.thresholds.items():
                 if measured.value >= threshold if metric.high_is_bad else measured.value <= threshold:

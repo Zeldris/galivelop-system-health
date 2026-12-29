@@ -119,7 +119,8 @@ class Mount:
 class Space:
     """The room of the filesystem that holds `target`, in bytes; `available` is what a user can still write.
 
-    A filesystem that does not count inodes, such as btrfs, has `inodes_total` 0.
+    A filesystem that does not count inodes, such as btrfs, has `inodes_total` 0. `read_only` says that it cannot
+    be written; for a disk, at none of its visible mounts.
     """
 
     target: str

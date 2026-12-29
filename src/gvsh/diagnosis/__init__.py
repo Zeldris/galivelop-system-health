@@ -1,6 +1,6 @@
 """Diagnosis: what a machine is like now. It only reads: no change, no network, no root."""
 
-from gvsh.diagnosis.metrics import METRICS, Group, Measured
+from gvsh.diagnosis.metrics import METRICS, Group, Measured, Unjudged
 from gvsh.diagnosis.probes import PROBES, Measure, Probe, take
 from gvsh.diagnosis.reading import Outcome, Reading, Unit
 from gvsh.diagnosis.report import KIND, Report, document, examine
@@ -21,6 +21,7 @@ __all__ = [
     "Rule",
     "Severity",
     "Unit",
+    "Unjudged",
     "document",
     "examine",
     "judge",

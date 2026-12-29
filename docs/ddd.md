@@ -98,9 +98,10 @@ cuenta:
    contextos hablan con él, no con `/sys` ni con `steamosctl`. Otra máquina es otro adaptador.
 
 **Piezas del producto:** el motor es la orden `gvsh`, en Python ≥ 3.10 y solo con la biblioteca estándar, porque corre en
-el SteamOS de solo lectura. El CI prueba de la 3.10 a la 3.15, la última publicada; la 3.10 dejó de tener soporte el
-2026-10-01 ([versiones de Python](https://devguide.python.org/versions/), 2026-12-29). El **frente propio** será una aplicación en Freya, entregada como AppImage. No decide nada:
-llama a `gvsh` y pinta su JSON, igual que harán GVTerm y galivelop-ade (D-9).
+el SteamOS de solo lectura. El rango que prueba el CI es `ciPython` de `.claude/gw.json`; la 3.10 dejó de tener soporte
+el 2026-10-01 ([versiones de Python](https://devguide.python.org/versions/), 2026-12-29). El **frente propio** será una
+aplicación en Freya, entregada como AppImage. No decide nada: llama a `gvsh` y pinta su JSON, igual que harán GVTerm y
+galivelop-ade (D-9).
 
 ## 4. Mapa con los demás repos
 

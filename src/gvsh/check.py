@@ -1,6 +1,6 @@
 """What `gvsh check` prints for a person."""
 
-from gvsh.diagnosis import Finding, Outcome, Reading, Report, Unit
+from gvsh.diagnosis import Finding, Measured, Outcome, Reading, Report, Unit, Unjudged
 from gvsh.texts import Texts
 
 SIZES = ("B", "kB", "MB", "GB", "TB")
@@ -47,7 +47,7 @@ def _finding(finding: Finding, texts: Texts) -> str:
     if measured.available is not None:
         values["available"] = _amount(measured.available, Unit.BYTES, texts)
     groups = [f"{_plain(group.name)} ({group.count})" for group in measured.groups[:GROUPS_SHOWN]]
-    hidden = len(measured.groups) - len(groups)
+    hidden = sum(group.count for group in measured.groups[GROUPS_SHOWN:])
     if hidden:
         groups.append(texts("check.more_groups", count=hidden))
     values["groups"] = ", ".join(groups)
@@ -55,6 +55,13 @@ def _finding(finding: Finding, texts: Texts) -> str:
     if finding.rule == "failed-units":
         key += f".{measured.subject}"
     return f"{texts(f'severity.{finding.severity.value}')}: {texts(key, **values)}"
+
+
+def _unjudged(measured: Measured, texts: Texts) -> str:
+    """What it is, by its subject or else its probe; without a limit, also what it reads."""
+    reading = measured.readings[0]
+    name = _plain(measured.subject) if measured.subject else texts(f"probe.{reading.probe}")
+    return f"{name} ({_shown(reading, texts)})" if measured.why is Unjudged.NO_LIMIT else name
 
 
 def render(report: Report, texts: Texts) -> str:
@@ -70,9 +77,10 @@ def render(report: Report, texts: Texts) -> str:
         for reading in unreadable:
             probe, reason = texts(f"probe.{reading.probe}"), texts(f"reason.{reading.reason.value}")
             notes.append(f"  {probe}: {_plain(reading.source)} ({reason})")
-    if report.unjudged:
-        items = (f"{_plain(item.subject or '')} ({_shown(item.readings[0], texts)})" for item in report.unjudged)
-        notes.append(texts("check.unjudged", items=", ".join(items)))
+    for why in Unjudged:
+        items = [_unjudged(measured, texts) for measured in report.unjudged if measured.why is why]
+        if items:
+            notes.append(texts(f"check.unjudged.{why.value}", items=", ".join(items)))
     if absent:
         items = (texts(f"probe.{reading.probe}") for reading in absent)
         notes.append(texts("check.not_applicable", items=", ".join(items)))

@@ -16,6 +16,7 @@ from tests.machines import (
     each_adapter,
     failure,
     linux_pc,
+    meminfo,
     pc_host,
     steam_deck,
     units,
@@ -128,8 +129,9 @@ class DocumentTest(ReportCase):
                 ("swap", "total", 1000 * 1024), ("swap", "free", 100 * 1024)])
             self.assertEqual((finding["value"], finding["threshold"], finding["unit"]), (90.0, 80, "percent"))
             self.assertEqual(finding["available"], 100 * 1024)
-            unjudged = [result["readings"][position]["subject"] for position in result["unjudged"]]
-            self.assertEqual(unjudged, ["amdgpu edge"])
+            unjudged = [result["readings"][position] for position in result["unjudged"]]
+            self.assertEqual([(r["probe"], r["subject"], r["quantity"], r["value"]) for r in unjudged], [
+                ("disk", "/", "access", "read-only"), ("temperature", "amdgpu edge", "current", 50.0)])
 
         self.on(*bad_day(), check)
 
@@ -171,7 +173,10 @@ class TextTest(ReportCase):
             self.assertIn((
                 "AVISO: unidades de systemd fallidas en el sistema: 7. "
                 "Son dump@ (2), a (1), b (1), c (1), d (1), y 1 más."), lines)
-            self.assertEqual(lines[-1], "Sin límite conocido, no se sabe si están bien: amdgpu edge (50,0 °C)")
+            self.assertEqual(lines[-2:], [
+                "Sin límite conocido, no se sabe si están bien: amdgpu edge (50,0 °C)",
+                "En solo lectura, no se juzga si están llenos: /",
+            ])
 
         self.on(*bad_day(), check)
 
@@ -185,6 +190,82 @@ class TextTest(ReportCase):
             ])
 
         self.on(linux_pc(), pc_host(), check)
+
+    def says(self, files, host, language, expected):
+        self.on(files, host, lambda report: self.assertEqual(
+            render(report, Texts(language)).splitlines(), expected))
+
+    def test_a_disk_written_somewhere_is_judged(self):
+        files = linux_pc()
+        files["proc/self/mountinfo"] = (
+            "20 1 8:2 / / ro - ext4 /dev/sda2 rw\n21 20 8:2 /home /home rw - ext4 /dev/sda2 rw\n")
+        host = pc_host()
+        host.spaces["/"] = (1000, 1, 1, 0, 0)
+        host.read_only = ("/",)
+        self.says(files, host, "es", [
+            "CRÍTICO: el disco / está al 99,9 % y quedan 4,1 kB.",
+            "",
+            "Sin límite conocido, no se sabe si están bien: nct6775 temp1 (33,0 °C)",
+            "No aplica a esta máquina: intercambio, batería",
+        ])
+
+    def test_each_reason_has_its_line(self):
+        files = steam_deck()
+        files["proc/meminfo"] = meminfo(0, 0, 0, 0)
+        del files["sys/class/power_supply/BAT1/charge_full_design"]
+        host = deck_host()
+        host.read_only = ("/", "/tmp")
+        host.answer = None
+        cases = {
+            "es": [
+                "AVISO: unidades de systemd fallidas en el sistema: 1. Son example.service (1).",
+                "",
+                "Sin límite conocido, no se sabe si están bien: amdgpu edge (50,0 °C)",
+                "En solo lectura, no se juzga si están llenos: /tmp, /",
+                "Sin espacio que medir, no se sabe si están bien: memoria",
+                "Sin capacidad de fábrica conocida, no se sabe si están bien: BAT1",
+                "No aplica a esta máquina: intercambio",
+            ],
+            "en": [
+                "WARNING: failed systemd units in the system: 1. They are example.service (1).",
+                "",
+                "Without a known limit, so it cannot be told if they are fine: amdgpu edge (50.0 °C)",
+                "Read-only, so whether they are full is not judged: /tmp, /",
+                "No room to measure, so it cannot be told if they are fine: memory",
+                "Without a known factory capacity, so it cannot be told if they are fine: BAT1",
+                "Does not apply to this machine: swap",
+            ],
+        }
+        for language, expected in cases.items():
+            with self.subTest(language=language):
+                self.says(files, host, language, expected)
+
+    def test_a_quota_over_a_statvfs_of_zeros(self):
+        host = pc_host()
+        host.spaces["/tmp"] = (0, 0, 0, 0, 0)
+        host.answer = (1_000_000_000, 850_000_000)
+
+        def check(report):
+            self.assertEqual(render(report, Texts("es")).splitlines()[0], (
+                "AVISO: los archivos temporales (/tmp) están al 85,0 % y quedan 150,0 MB. "
+                "Si se llenan, fallan compilaciones, subidas y tests."))
+            (finding,) = document(report)["findings"]
+            proof = [document(report)["readings"][position]["quantity"] for position in finding["readings"]]
+            self.assertEqual(proof, ["quota-limit", "quota-used"])
+
+        self.on(linux_pc(), host, check)
+
+    def test_more_counts_units(self):
+        host = pc_host()
+        names = [f"{t}@{n}.service" for t in "abcdef" for n in "12"]  # gw-allow-private: systemd units
+        host.failed["system"] = units(*names)
+
+        def check(report):
+            self.assertEqual(render(report, Texts("es")).splitlines()[0], (
+                "AVISO: unidades de systemd fallidas en el sistema: 12. "
+                "Son a@ (2), b@ (2), c@ (2), d@ (2), e@ (2), y 2 más."))
+
+        self.on(linux_pc(), host, check)
 
     def test_what_could_not_be_read_is_said(self):
         def check(report):

@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-7-reglas`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-7 programada, falta su revisión y su PR. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Fase / tarea** | `0.1` «Ver»: SH-7 programada y revisada, falta fusionar su PR. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
 | **Último punto estable** | la fusión del PR #7 en `version/0.1.0`, con el CI en verde |
-| **Siguiente paso** | revisar el diff de SH-7 contra `origin/version/0.1.0` (`gw-reviewer`), arreglar, y PR a `version/0.1.0`; se fusiona con el CI en verde. Después, SH-8: zonas y `gvsh space` |
+| **Siguiente paso** | fusionar el PR de SH-7 en `version/0.1.0` con el CI en verde. Después, SH-8: zonas y `gvsh space`, en su rama |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
@@ -23,7 +23,8 @@ con las reglas de `catalogs/rules.json` y el informe `gvsh.report/0`.
 ## Hecho (5 últimas)
 
 1. 2026-12-29 — SH-7: `gvsh check`, con nueve reglas cuyos umbrales están en un catálogo, y `gvsh.report/0`, con su esquema
-   validado por `gart`. Un disco de solo lectura no da aviso, y lo que no se puede leer o juzgar se dice.
+   validado por `gart`. Un disco de solo lectura no da aviso, y lo que no se puede leer o juzgar se
+   dice con su motivo. Revisión: seis hallazgos arreglados y dos leves en pendientes.
 2. 2026-12-29 — SH-6: `gvsh.diagnosis`, con ocho sondas y sus lecturas, y `platforms/host.py` para lo que no es un
    archivo (espacio, cuota y `systemctl`). Revisión: seis hallazgos arreglados.
 3. 2026-12-29 — SH-5: `gvsh.platforms`, con capacidades que responden sí, no o «no se sabe», y máquinas simuladas en
