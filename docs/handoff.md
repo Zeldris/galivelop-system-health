@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-20-necesidades`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-20 hecha y revisada (`gvsh needs` y `gvsh.need/0`), a falta de su PR a `version/0.1.0`. Presupuesto de compactaciones: 1. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
-| **Último punto estable** | `version/0.1.0` con SH-9 fusionada y el CI de su PR en verde |
-| **Siguiente paso** | Fusionar el PR de SH-20 a `version/0.1.0` con su CI en verde (D-11: sin preguntar). Después, la siguiente tarea pendiente de `0.1` en `docs/roadmap.md`, en una rama nueva que salga de `version/0.1.0` |
+| **Rama** | `claude/sh-42-cargas`, que sale de `version/0.1.0` y vuelve a ella por PR |
+| **Fase / tarea** | `0.1` «Ver»: SH-42 (cargas) en curso, en diseño: falta decidir con la persona cómo se mide una carga. Presupuesto de compactaciones: 1. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
+| **Último punto estable** | `version/0.1.0` con SH-20 fusionada (PR #11) y su CI en verde |
+| **Siguiente paso** | Reunir la tarea pesada de cada repo y las medidas que ya guarda, y preguntar a la persona cómo se mide (`docs/questions.md`). Después, el catálogo de cargas y su código |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
