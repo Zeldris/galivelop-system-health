@@ -49,7 +49,7 @@ Salen del [DDD §2](docs/ddd.md#2-lenguaje-del-dominio); si uno cambia, cambia e
 - **Necesidad** (`Need`): Lo que un repo pide a la máquina: una herramienta, sitio libre, un servicio.
 - **Ajuste** (`Setting`): Un valor del sistema que se puede cambiar: potencia, GPU, intercambio, servicio.
 - **Perfil** (`Profile`): Un conjunto de ajustes con nombre para un uso: `balanced`, `ai-run`, `build`, `gaming`.
-- **Capacidad** (`Capability`): Algo que una máquina ofrece o no: batería, `steamosctl`, Steam, microSD. Sondas y remedios dicen cuáles necesitan.
+- **Capacidad** (`Capability`): Algo que una máquina ofrece o no, o no se sabe: batería, control de potencia, Steam, microSD. Sondas y remedios dicen cuáles necesitan.
 - **Proceso parado** (`IdleProcess`): Un proceso abierto que no está trabajando, según el [§7](docs/ddd.md#7-permisos).
 - **Carga** (`Workload`): Una tarea pesada típica de un repo (una imagen, una compilación, un render), con su medida de partida: tiempo, memoria, disco y temperatura.
 - **Freno** (`Bottleneck`): Lo que limita una carga: memoria, disco, `/tmp`, GPU, CPU, temperatura o una herramienta que falta.
