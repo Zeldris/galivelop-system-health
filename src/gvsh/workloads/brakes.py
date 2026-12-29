@@ -2,7 +2,8 @@
 
 First what ran out, in this order: a missing program, memory, `/tmp`, disk and temperature. Then the share of the
 run that was stalled or used, the furthest over its own threshold first. Free room is judged as under its threshold
-and the margin to a limit as within it; a share, as reaching it.
+and the margin to a limit as within it; a share, as reaching it. A filesystem is only blamed if its free room went
+down during the run.
 """
 
 import json
@@ -86,26 +87,34 @@ def load_thresholds() -> Thresholds:
 
 
 def _free(
+    bottleneck: Bottleneck, total: int | None, least: int | None, threshold: float, subject: str | None = None
+) -> Brake | Unjudged | None:
+    if total is None or least is None or total <= 0:
+        return Unjudged(bottleneck, Figure.FREE, subject)
+    percent = 100 * least / total
+    return Brake(bottleneck, Figure.FREE, percent, threshold, subject) if percent < threshold else None
+
+
+def _filled(
     bottleneck: Bottleneck, room: Room | None, threshold: float, subject: str | None = None
 ) -> Brake | Unjudged | None:
-    if room is None or room.total <= 0:
+    if room is None:
         return Unjudged(bottleneck, Figure.FREE, subject)
-    percent = 100 * room.least_free / room.total
-    return Brake(bottleneck, Figure.FREE, percent, threshold, subject) if percent < threshold else None
+    found = _free(bottleneck, room.total, room.least_free, threshold, subject)
+    if isinstance(found, Brake) and room.least_free >= room.start_free:
+        return None
+    return found
 
 
 def _ran_out(run: Run, thresholds: Thresholds) -> Iterator[Brake | Unjudged | None]:
     if run.exit_code == NOT_FOUND:
         yield Brake(Bottleneck.TOOL, Figure.EXIT, run.exit_code, NOT_FOUND)
 
-    memory = None
-    if run.memory_total is not None and run.memory_least is not None:
-        memory = Room(run.memory_total, run.memory_least)
-    yield _free(Bottleneck.MEMORY, memory, thresholds.memory_free_percent)
-    yield _free(Bottleneck.TMP, run.tmp, thresholds.room_free_percent)
+    yield _free(Bottleneck.MEMORY, run.memory_total, run.memory_least, thresholds.memory_free_percent)
+    yield _filled(Bottleneck.TMP, run.tmp, thresholds.room_free_percent)
 
     disks = [
-        _free(Bottleneck.DISK, room, thresholds.room_free_percent, target) for target, room in run.disks.items()
+        _filled(Bottleneck.DISK, room, thresholds.room_free_percent, target) for target, room in run.disks.items()
     ]
     if not run.disks:
         disks = [Unjudged(Bottleneck.DISK, Figure.FREE)]

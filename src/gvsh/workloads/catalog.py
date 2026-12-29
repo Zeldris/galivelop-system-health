@@ -7,7 +7,7 @@ from importlib import resources
 from types import MappingProxyType
 from typing import NamedTuple
 
-from gvsh.workloads.model import NoWorkload, Workload
+from gvsh.workloads.model import Caution, Config, NoWorkload, Workload
 
 # The folder that gvsh makes for the run.
 OUT = "out"
@@ -67,9 +67,23 @@ def _placeholders(texts: list[str], what: str) -> set[str]:
     return found
 
 
+def _config(entry: object, environment: dict, repo: str) -> Config:
+    what = f"{repo}: config"
+    _keys(entry, {"base", "set", "variable"}, set(), what)
+    base = _text(entry["base"], f"{what}: base")
+    changed = entry["set"]
+    _require(isinstance(changed, dict) and bool(changed), f"{what}: set: not a non-empty object")
+    for value in changed.values():
+        if value is not None:
+            _text(value, f"{what}: set")
+    variable = _text(entry["variable"], f"{what}: variable")
+    _require(variable not in environment, f"{what}: variable {variable} is already in environment")
+    return Config(base, MappingProxyType(dict(changed)), variable)
+
+
 def _workload(entry: object, repo: str) -> Workload:
-    optional = {"before", "environment", "turn", "own_turn", "values", "fresh", "changes"}
-    _keys(entry, {"command"}, optional, repo)
+    optional = {"before", "environment", "turn", "own_turn", "values", "fresh", "changes", "config", "warnings"}
+    _keys(entry, {"command", "source"}, optional, repo)
 
     command = _command(entry["command"], f"{repo}: command")
     before = entry.get("before", [])
@@ -100,7 +114,22 @@ def _workload(entry: object, repo: str) -> Workload:
         inside = parts[0] != "" and (parts[0] == "~" or not parts[0].startswith("~")) and ".." not in parts
         _require(inside, f"{repo}: changes: not of the repo nor under ~: {path}")
 
+    config = _config(entry["config"], environment, repo) if "config" in entry else None
+
+    warnings = _texts(entry.get("warnings", []), f"{repo}: warnings")
+    for code in warnings:
+        _require(code in [known.value for known in Caution], f"{repo}: unknown warning {code}")
+    _require(len(set(warnings)) == len(warnings), f"{repo}: repeated warning")
+    warnings = tuple(Caution(code) for code in warnings)
+
+    source = entry["source"]
+    if source is not None:
+        parts = _text(source, f"{repo}: source").split("/")
+        _require(parts[0] not in ("", "~") and ".." not in parts, f"{repo}: source: not of the repo: {source}")
+
     texts = [*command, *(part for item in before for part in item), *environment.values(), *changes]
+    if config is not None:
+        texts += [config.base, *(value for value in config.set.values() if value is not None)]
     used = _placeholders(texts, repo)
     for name in sorted(used - set(values) - {OUT}):
         _require(False, f"{repo}: {{{name}}} is not in values")
@@ -110,7 +139,10 @@ def _workload(entry: object, repo: str) -> Workload:
     fresh = entry.get("fresh", False)
     _require(isinstance(fresh, bool), f"{repo}: fresh: not true or false")
     _require(not fresh or OUT in used, f"{repo}: fresh without {{{OUT}}}")
-    return Workload(command, before, MappingProxyType(dict(environment)), turn, own_turn, values, fresh, changes)
+    environment = MappingProxyType(dict(environment))
+    return Workload(
+        command, before, environment, turn, own_turn, values, fresh, changes, config, warnings, source
+    )
 
 
 def _repo(entry: object) -> Repo:

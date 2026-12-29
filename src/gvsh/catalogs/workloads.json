@@ -3,20 +3,24 @@
     {"repo": "galivelop-ade", "read": "2026-12-29", "workload": {
       "command": ["bash", "tools/cargo.sh", "build", "--release", "--locked", "-p", "gvade", "--target-dir", "{out}"],
       "turn": ["cpu"],
-      "fresh": true
+      "fresh": true,
+      "source": "docs/build.md"
     }},
     {"repo": "galivelop-anime-generator", "read": "2026-12-29", "workload": {
       "command": ["bin/gvag", "previo", "prueba/cubo"],
-      "environment": {"GVAG_CONFIG": "{config}"},
+      "config": {"base": "{config}", "set": {"salida": "{out}/salida", "montaje": null}, "variable": "GVAG_CONFIG"},
       "own_turn": ["gpu", "cpu"],
-      "values": ["config"]
+      "values": ["config"],
+      "fresh": true,
+      "source": "README.md"
     }},
     {"repo": "galivelop-artifacts", "read": "2026-12-29", "none": "tests-only"},
     {"repo": "galivelop-beta-tester", "read": "2026-12-29", "none": "planned"},
     {"repo": "galivelop-developer", "read": "2026-12-29", "workload": {
       "command": ["gvc", "bench", "speed", "--engine", "ollama", "--model", "{model}", "--reps", "1", "--size", "2k", "--yes"],
       "turn": ["gpu"],
-      "values": ["model"]
+      "values": ["model"],
+      "source": null
     }},
     {"repo": "galivelop-forge", "read": "2026-12-29", "none": "tests-only"},
     {"repo": "galivelop-image-generator", "read": "2026-12-29", "workload": {
@@ -24,12 +28,15 @@
       "before": [["python3", "-m", "gvig", "order", "submit", "{project}", "{order}", "--draft"]],
       "environment": {"GVIG_AUTOSTART": "0"},
       "own_turn": ["gpu", "cpu"],
-      "values": ["project", "order"]
+      "values": ["project", "order"],
+      "warnings": ["drains-queue"],
+      "source": "gvig/cli.py"
     }},
     {"repo": "galivelop-marketplace", "read": "2026-12-29", "workload": {
       "command": ["bash", "desktop/cargo.sh", "build", "--release", "--locked", "-p", "gvmk", "--target-dir", "{out}"],
       "turn": ["cpu"],
-      "fresh": true
+      "fresh": true,
+      "source": "desktop/README.md"
     }},
     {"repo": "galivelop-model-creator", "read": "2026-12-29", "none": "planned"},
     {"repo": "galivelop-models", "read": "2026-12-29", "none": "tests-only"},
@@ -37,39 +44,46 @@
       "command": ["python3", "prototipo/tomas.py", "encargos/P-ghffwg-muestra-A.json", "{out}/toma", "1"],
       "own_turn": ["gpu"],
       "fresh": true,
-      "changes": ["~/.local/share/galivelop-audio/trabajo/"]
+      "changes": ["~/.local/share/galivelop-audio/trabajo/"],
+      "source": "prototipo/tomas.py"
     }},
     {"repo": "galivelop-runtime", "read": "2026-12-29", "none": "tests-only"},
     {"repo": "galivelop-shared-dealer", "read": "2026-12-29", "workload": {
       "command": ["bash", "tools/cargo.sh", "build", "--release", "--locked", "-p", "gvsd-app", "--target-dir", "{out}"],
       "turn": ["cpu"],
-      "fresh": true
+      "fresh": true,
+      "source": ".github/workflows/app-binary.yml"
     }},
     {"repo": "galivelop-system-health", "read": "2026-12-29", "none": "tests-only"},
     {"repo": "galivelop-terminal", "read": "2026-12-29", "workload": {
       "command": ["bash", "installer/cargo.sh", "build", "--release", "--locked", "-p", "gvterm", "--target-dir", "{out}"],
       "turn": ["cpu"],
-      "fresh": true
+      "fresh": true,
+      "source": ".github/workflows/paquetes.yml"
     }},
     {"repo": "galivelop-video-generator", "read": "2026-12-29", "workload": {
       "command": ["node", ".claude/skills/gw-media-video/scripts/video.mjs", "render", "{piece}"],
       "turn": ["cpu"],
       "values": ["piece"],
-      "changes": ["{piece}/video/renders.jsonl", "{piece}/media/poster.jpg"]
+      "changes": ["{piece}/video/renders.jsonl", "{piece}/media/poster.jpg"],
+      "source": ".claude/skills/gw-media-video/SKILL.md"
     }},
     {"repo": "galivelop-voice-generator", "read": "2026-12-29", "workload": {
       "command": ["python3", "-m", "gvoice", "bench", "--steps", "design", "--devices", "Vulkan0", "--out", "{out}/bench"],
       "own_turn": ["gpu"],
-      "fresh": true
+      "fresh": true,
+      "source": "README.md"
     }},
     {"repo": "galivelop-watch", "read": "2026-12-29", "none": "tests-only"},
     {"repo": "Galivelop-workflow", "read": "2026-12-29", "workload": {
       "command": ["bash", "tests/check.sh"],
-      "turn": ["cpu"]
+      "turn": ["cpu"],
+      "source": "AGENTS.md"
     }},
     {"repo": "galivelop-worlds", "read": "2026-12-29", "workload": {
       "command": ["python3", "-m", "tools.rag_eval"],
-      "own_turn": ["gpu"]
+      "own_turn": ["gpu"],
+      "source": "tools/rag_eval.py"
     }}
   ]
 }

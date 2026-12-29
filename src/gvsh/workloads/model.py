@@ -17,6 +17,12 @@ class NoWorkload(str, Enum):
     PLANNED = "planned"
 
 
+class Caution(str, Enum):
+    """What the person has to know before saying yes to a run."""
+
+    DRAINS_QUEUE = "drains-queue"  # it also does what was already queued
+
+
 class Bottleneck(str, Enum):
     MEMORY = "memory"
     DISK = "disk"
@@ -27,13 +33,25 @@ class Bottleneck(str, Enum):
     TOOL = "tool"
 
 
+class Config(NamedTuple):
+    """A config file that gvsh makes in `{out}`: the JSON of the file `base` with the keys of `set` replaced. The
+    environment variable `variable` gets its path.
+    """
+
+    base: str
+    set: Mapping[str, str | None]
+    variable: str
+
+
 class Workload(NamedTuple):
-    """In `command`, `before`, `environment` and `changes`, `{out}` is a new folder that gvsh creates and deletes,
-    and `{name}`, for each of `values`, is what the person supplies.
+    """In `command`, `before`, `environment`, `config` and `changes`, `{out}` is a new folder that gvsh creates and
+    deletes, and `{name}`, for each of `values`, is what the person supplies.
 
     `before` are run first and not measured. gvsh takes `turn` from gvrun around the command; `own_turn` the command
-    takes by itself, so it must not be wrapped: it would wait for its own lock. `fresh` says that it builds from
-    nothing in `{out}`. `changes` are the paths, of the repo or under `~`, that it alters besides its normal output.
+    takes by itself, so it must not be wrapped: it would wait for its own lock. `fresh` says that no leftovers of
+    before count, because its output goes to `{out}`; false does not say that it resumes. `changes` are the paths,
+    of the repo or under `~`, that it alters besides its normal output. `source` is the file of the repo that records
+    the command, None if the repo is private.
     """
 
     command: tuple[str, ...]
@@ -44,12 +62,16 @@ class Workload(NamedTuple):
     values: tuple[str, ...] = ()
     fresh: bool = False
     changes: tuple[str, ...] = ()
+    config: Config | None = None
+    warnings: tuple[Caution, ...] = ()
+    source: str | None = None
 
 
 class Room(NamedTuple):
-    """Of a filesystem, in bytes: its size and the least that was free."""
+    """Of a filesystem, in bytes: its size, what was free at the start and the least that was free."""
 
     total: int
+    start_free: int
     least_free: int
 
 
@@ -73,6 +95,7 @@ class Run(NamedTuple):
 
     Sizes are bytes. `disks` go by mount point; `stalled` are the microseconds of `some` that passed during the run,
     by resource ("cpu", "io", "memory"); `gpus` are the mean percent of each card; `temperatures` go by sensor.
+    `values` are those the person supplied: they stay in the local state, never in the repo.
     """
 
     repo: str
@@ -93,6 +116,7 @@ class Run(NamedTuple):
     gpus: Mapping[str, float] = _NOTHING
     temperatures: Mapping[str, Heat] = _NOTHING
     unread: tuple[Unread, ...] = ()
+    values: Mapping[str, str] = _NOTHING
 
     @property
     def valid(self) -> bool:
@@ -100,6 +124,6 @@ class Run(NamedTuple):
         return self.exit_code == 0 and not self.timed_out and self.alone is True
 
 
-def baseline(runs: Iterable[Run]) -> Run | None:
-    """The first valid one of the runs of a repo, given oldest first."""
-    return next((run for run in runs if run.valid), None)
+def baseline(runs: Iterable[Run], repo: str, values: Mapping[str, str]) -> Run | None:
+    """The first valid one of the runs of `repo` with those `values`, given oldest first."""
+    return next((run for run in runs if run.valid and run.repo == repo and run.values == values), None)

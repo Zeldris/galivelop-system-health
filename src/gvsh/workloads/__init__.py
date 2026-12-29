@@ -11,12 +11,26 @@ from gvsh.workloads.brakes import (
     parse_thresholds,
 )
 from gvsh.workloads.catalog import Catalog, Repo, load_catalog, parse_catalog
-from gvsh.workloads.model import Bottleneck, Heat, NoWorkload, Room, Run, Unread, Workload, baseline
+from gvsh.workloads.model import (
+    Bottleneck,
+    Caution,
+    Config,
+    Heat,
+    NoWorkload,
+    Room,
+    Run,
+    Unread,
+    Workload,
+    baseline,
+)
+from gvsh.workloads.record import from_data, to_data
 
 __all__ = [
     "Bottleneck",
     "Brake",
     "Catalog",
+    "Caution",
+    "Config",
     "Figure",
     "Heat",
     "Judgement",
@@ -29,9 +43,11 @@ __all__ = [
     "Unread",
     "Workload",
     "baseline",
+    "from_data",
     "judge",
     "load_catalog",
     "load_thresholds",
     "parse_catalog",
     "parse_thresholds",
+    "to_data",
 ]
