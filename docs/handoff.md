@@ -8,9 +8,9 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-8-zonas`, con su PR a `version/0.1.0`; la de SH-9 sale de `version/0.1.0` una vez fusionado |
-| **Fase / tarea** | `0.1` «Ver»: SH-8 cerrada, falta fusionar su PR si sigue abierto. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
-| **Último punto estable** | el cierre de SH-8, con el check en verde en local |
+| **Rama** | `claude/sh-9-consumir`, que sale de `version/0.1.0` y vuelve a ella por PR |
+| **Fase / tarea** | `0.1` «Ver»: SH-8 fusionada (PR #9); SH-9 sin empezar. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
+| **Último punto estable** | `version/0.1.0` con SH-8 fusionada y el CI en verde |
 | **Siguiente paso** | SH-9: consumir `gvrun status`, `gmod detect` y `gmod inventory`; si no están, el informe lo dice |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
