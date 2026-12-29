@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | ninguna en curso: la `0.0` se cierra con el PR de `claude/sh-3-cierre-0.0.0` a `version/0.0.0` y el de `version/0.0.0` a `main`, confirmados por la persona el 2026-12-29 |
-| **Fase / tarea** | `0.0` cerrada: SH-1, SH-2 y SH-3 hechas, retro decidida. Los 14 avisos de `gvsd` solo esperan acuse; la Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
-| **Último punto estable** | el último commit de `main`; si `version/0.0.0` aún va por delante, faltan esos PR (`gh pr list`) |
-| **Siguiente paso** | abrir `version/0.1.0` desde `main` y empezar SH-4 en `claude/sh-4-esqueleto` (`python3 .claude/gw/scripts/roadmap.py show SH-4`) |
+| **Rama** | `claude/sh-4-esqueleto`, que sale de `version/0.1.0` (abierta desde `main` el 2026-12-29) y vuelve a ella por PR |
+| **Fase / tarea** | `0.1` «Ver»: SH-4 en curso (esqueleto del paquete). Presupuesto de compactaciones: 0. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Último punto estable** | `main` tras el PR #4, que cerró la `0.0` |
+| **Siguiente paso** | SH-4: paquete `src/gvsh`, tests con `unittest`, matriz de Python en el CI y textos es/en; luego revisión de su diff y PR a `version/0.1.0` |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde |
 
 ## Para la próxima publicación
