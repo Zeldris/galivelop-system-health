@@ -81,3 +81,5 @@
 {"agent":"gw-reviewer","branch":"claude/sh-7-reglas","cacheRead":651349,"cacheWrite":108391,"date":"2026-12-29","input":14,"model":"claude-opus-5-6","output":20744,"recorded":"2026-12-29T09:09:16Z","refs":["SH-7"],"session":"34b446fc"}
 {"agent":"gw-worker","branch":"claude/sh-7-reglas","cacheRead":4509,"cacheWrite":10809,"date":"2026-12-29","input":2,"model":"claude-sonnet-5-6","output":439,"recorded":"2026-12-29T09:09:16Z","refs":["SH-7"],"session":"34b446fc"}
 {"agent":"main","branch":"claude/sh-7-reglas","cacheRead":277538,"cacheWrite":19153,"date":"2026-12-29","input":6,"model":"claude-opus-5-6","output":6113,"recorded":"2026-12-29T09:09:16Z","refs":["SH-7"],"session":"34b446fc"}
+{"agent":"gw-worker","branch":"claude/sh-7-reglas","cacheRead":532552,"cacheWrite":135301,"date":"2026-12-29","input":20,"model":"claude-sonnet-5-6","output":18299,"recorded":"2026-12-29T09:41:33Z","refs":["SH-7"],"session":"34b446fc"}
+{"agent":"main","branch":"claude/sh-7-reglas","cacheRead":715291,"cacheWrite":22747,"date":"2026-12-29","input":12,"model":"claude-opus-5-6","output":4595,"recorded":"2026-12-29T09:41:33Z","refs":["SH-7"],"session":"34b446fc"}
