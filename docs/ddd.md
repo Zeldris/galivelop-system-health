@@ -169,7 +169,8 @@ sobreviven.
 **Artefactos:** `gvsh.report/0`, `gvsh.space/0`, `gvsh.plan/0`, `gvsh.receipt/0`, `gvsh.need/0`. Provisionales hasta
 que un repo los consuma.
 `gvsh.need/0` es la salida de `gvsh needs --json`. Una necesidad puede admitir alternativas a la herramienta: una
-carpeta que la sustituye o un contenedor donde puede estar, que no se mira por dentro. Con una versión pedida vale\ncualquiera de las instaladas, en PATH o en los sitios del catálogo. De un sitio libre, `there` dice los bytes que hay.
+carpeta que la sustituye o un contenedor donde puede estar, que no se mira por dentro. Con una versión pedida vale
+cualquiera de las instaladas, en PATH o en los sitios del catálogo. De un sitio, `there` dice los bytes que hay.
 
 ## 7. Permisos
 

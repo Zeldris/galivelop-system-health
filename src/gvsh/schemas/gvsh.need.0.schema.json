@@ -34,11 +34,11 @@
                 "version": {"$comment": "What is asked, as >=3.10 or ==1.100.1.", "type": ["string", "null"]},
                 "bytes": {"$comment": "The room asked, only of a `space`.", "type": ["integer", "null"], "minimum": 0},
                 "there": {
-                "$comment": "The bytes there are for a `space`: the free ones, and with them those already in the folder when the free ones are not enough. null if it is not a `space` or could not be looked at.",
-                "type": ["integer", "null"],
-                "minimum": 0
-              },
-              "status": {"enum": ["met", "missing", "unknown"]},
+                  "$comment": "The bytes there are for a `space`: the free ones, and with them those already in the folder when the free ones are not enough. null if it is not a `space` or could not be looked at.",
+                  "type": ["integer", "null"],
+                  "minimum": 0
+                },
+                "status": {"enum": ["met", "missing", "unknown"]},
                 "why": {
                   "$comment": "null when met. Missing: absent, version, room, silent. Unknown: unread (see `problem`), boxed (absent here, but its box exists and is not looked inside), no-version.",
                   "enum": ["absent", "version", "room", "silent", "unread", "boxed", "no-version", null]
