@@ -540,7 +540,8 @@ class MountTest(SurveyCase):
     def test_a_network_share_is_not_entered(self):
         share = "21 20 0:50 / /home/user/Documents rw - nfs4 server:/share rw\n"
         areas, _ = self.paths(self.ROOT + share, {"home/user/Documents/a": "123", "home/user/Music/a": "1"})
-        self.assertNotIn("/home/user/Documents", areas)
+        documents = areas["/home/user/Documents"]
+        self.assertEqual((documents.disk, documents.size, documents.unread), (None, 0, 1))
         self.assertEqual(areas["/home/user/Music"].size, 1)
 
     def test_a_home_in_a_network_share_was_not_looked_at(self):
