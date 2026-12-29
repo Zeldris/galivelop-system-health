@@ -3,7 +3,7 @@
 Values here are codes and raw data for the later layers: nothing is translated and nothing is a sentence for a person.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Generic, Protocol, TypeVar
@@ -248,6 +248,9 @@ class Platform(Protocol):
 
     def text(self, path: str) -> str:
         """A small text file; raises ReadError."""
+
+    def output(self, command: Sequence[str], seconds: int) -> str:
+        """What a command prints, which must be one that only reads; raises ReadError, MISSING if it is not here."""
 
     def unmounted_cards(self) -> Listing[str]:
         """The microSD slots without a mounted card, in it or not; raises ReadError."""

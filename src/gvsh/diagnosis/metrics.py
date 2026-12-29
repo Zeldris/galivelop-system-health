@@ -154,6 +154,20 @@ def _failed_units(readings: Iterable[Reading]) -> Iterator[Measured]:
         yield Measured(names.total(), tuple(found), manager, groups=groups)
 
 
+def _repeated_models(readings: Iterable[Reading]) -> Iterator[Measured]:
+    """The bytes that all the extra copies take; names can be repeated, so both readings go by their order."""
+    found = list(readings)
+    copies = [reading for reading in found if reading.quantity == "copies"]
+    sizes = [reading for reading in found if reading.quantity == "reclaimable"]
+    files = sorted(zip(copies, sizes), key=lambda pair: (-pair[0].value, -pair[1].value))
+    if files:
+        yield Measured(
+            sum(size.value for _, size in files),
+            tuple(reading for pair in files for reading in pair),
+            groups=tuple(Group(count.subject, count.value) for count, _ in files),
+        )
+
+
 METRICS = {
     "space-used": Metric(Unit.PERCENT, True, _space_used),
     "inodes-used": Metric(Unit.PERCENT, True, _inodes_used),
@@ -162,4 +176,5 @@ METRICS = {
     "margin-to-limit": Metric(Unit.CELSIUS, False, _margin_to_limit),
     "battery-health": Metric(Unit.PERCENT, False, _battery_health),
     "failed-units": Metric(Unit.COUNT, True, _failed_units),
+    "repeated-models": Metric(Unit.BYTES, True, _repeated_models),
 }

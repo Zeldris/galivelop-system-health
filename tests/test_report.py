@@ -14,6 +14,7 @@ from tests.machines import (
     deck_host,
     each_adapter,
     failure,
+    gmod_inventory,
     linux_pc,
     meminfo,
     pc_host,
@@ -44,6 +45,7 @@ def bad_day():
         "system": units("dump@1.service", "dump@2.service", "a", "b", "c", "d", "e"),  # gw-allow-private: systemd units
         "user": units("mine.service"),
     }
+    host.tools["gmod inventory"] = gmod_inventory(repeated=[("small.gguf", 2, 5), ("large.gguf", 3, 4_000_000_000)])
     return files, host
 
 
@@ -135,6 +137,9 @@ class TextTest(ReportCase):
             self.assertIn((
                 "AVISO: unidades de systemd fallidas en el sistema: 7. "
                 "Son dump@ (2), a (1), b (1), c (1), d (1), y 1 más."), lines)
+            self.assertIn((
+                "NOTA: hay archivos de modelos de IA repetidos, con el mismo nombre y tamaño: "
+                "las copias de más ocupan 4,0 GB. Son large.gguf (3), small.gguf (2)."), lines)
             self.assertEqual(lines[-2:], [
                 "Sin límite conocido, no se sabe si están bien: amdgpu edge (50,0 °C)",
                 "En solo lectura, no se juzga si están llenos: /",
@@ -152,6 +157,20 @@ class TextTest(ReportCase):
             ])
 
         self.on(linux_pc(), pc_host(), check)
+
+    def test_the_other_tools_are_not_here(self):
+        host = pc_host()
+        host.tools = {}
+        self.says(linux_pc(), host, "es", [
+            "Nada que señalar en lo que se pudo mirar.",
+            "",
+            "No se pudo mirar:",
+            "  turnos de GPU y CPU: gvrun status --json (no existe)",
+            "  hardware para modelos: gmod detect --json (no existe)",
+            "  modelos de IA: gmod inventory --json (no existe)",
+            "Sin límite conocido, no se sabe si están bien: nct6775 temp1 (33,0 °C)",
+            "No aplica a esta máquina: intercambio, batería",
+        ])
 
     def says(self, files, host, language, expected):
         self.on(files, host, lambda report: self.assertEqual(
@@ -241,8 +260,9 @@ class TextTest(ReportCase):
 
 class ReadOnlyTest(unittest.TestCase):
     def test_examining_changes_nothing(self):
-        """Invariant 1: the tree is the same after, and only commands that list were run."""
+        """Invariant 1: the tree is the same after, and only commands that read were run."""
         host = deck_host()
+        reads = {"gvrun status --json", "gmod detect --json", "gmod inventory --json"}
 
         def check(platform):
             root = platform._root
@@ -251,7 +271,7 @@ class ReadOnlyTest(unittest.TestCase):
             self.assertEqual({p: s.st_mtime_ns for p, s in before.items()},
                              {p: p.lstat().st_mtime_ns for p in root.rglob("*")})
             for asked in host.asked:
-                self.assertTrue(asked.startswith("/") or "list-units" in asked, asked)
+                self.assertTrue(asked.startswith("/") or "list-units" in asked or asked in reads, asked)
 
         each_adapter(self, steam_deck(), check, host=host)
 

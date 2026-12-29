@@ -46,6 +46,8 @@
   entiende; ningún test llama al podman real.
 - (2026-12-29) Para SH-10: ningún test cubre el empaquetado (el punto de entrada y que el wheel lleve los JSON de `catalogs`, `locales` y
   `schemas`).
+- (2026-12-29) `gmod` no está instalado en la máquina de desarrollo (`command -v gmod`), y `gmod inventory` aún no está en ninguna versión publicada de `galivelop-models`: hasta entonces `gvsh check` dice que no pudo mirar el hardware para modelos ni los modelos. Probado con su rama `claude/h23-inventory`. Instalarlo lo decide la persona.
+- (2026-12-29) `gvsh` busca `gvrun` y `gmod` en el PATH. Un servicio de systemd puede no tener `~/.local/bin` en el suyo, y saldrían como que no existen: mirarlo en la vigilancia (`0.3`) y en SH-10.
 
 ## Decidido
 

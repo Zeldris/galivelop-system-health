@@ -107,12 +107,13 @@ galivelop-ade (D-9).
 
 ## 4. Mapa con los demás repos
 
-La regla: **si un repo ya es dueño de algo, `gvsh` lo lee o se lo pide; no lo rehace.**
+La regla: **si un repo ya es dueño de algo, `gvsh` lo lee o se lo pide; no lo rehace.** Lee por sus órdenes con `--json`, no por
+sus archivos; si la herramienta no está o no contesta con el contrato conocido, el informe lo dice.
 
 | Repo | De qué es dueño | Qué hace `gvsh` |
 |---|---|---|
 | `galivelop-runtime` (`gvrun`) | Turnos de GPU y CPU, cola, espera de memoria, descarga de modelos de Ollama | Lee `gvrun status --json` y coge turno para lo pesado. Nunca crea otro bloqueo |
-| `galivelop-models` (`gmod`) | Descripción del hardware, qué modelo cabe, inventario de modelos y repetidos | Consume `gmod detect` y `gmod inventory` |
+| `galivelop-models` (`gmod`) | Descripción del hardware, qué modelo cabe, inventario de modelos y repetidos | Consume `gmod detect` y `gmod inventory`. Con archivos de modelos repetidos da un hallazgo; no los borra |
 | `galivelop-marketplace` (`gvmarket`) | Instalar, actualizar y quitar productos Galivelop | Lo usa. `gvsh` instala lo que va debajo: compiladores, motores, contenedores |
 | `galivelop-terminal` (GVTerm) | Panel en vivo y limpieza diaria (`limpiar.py`) | Le da datos en JSON para el panel. La limpieza pasa a `gvsh` cuando la suya funcione; hasta entonces sigue la de GVTerm (D-4) |
 | `galivelop-watch` (`gvwatch`) | Análisis de los registros del agente de código | No lo toca |
@@ -193,7 +194,8 @@ inmediato, así que en un caso crítico avisa a la vez a la persona en la pantal
 
 ## 8. Invariantes (cada una con su test)
 
-1. **Diagnosticar no cambia nada:** ni archivos fuera de su estado local, ni ajustes, ni red.
+1. **Diagnosticar no cambia nada:** ni archivos fuera de su estado local, ni ajustes, ni red. Preguntar a un servicio de
+   la propia máquina (`gvrun status` lo hace con Ollama) no es usar la red.
 2. **Nada cambia sin permiso:** o es un beneficio seguro con sus cinco puntos comprobados, o la persona dijo que sí a ese
    plan.
 3. **Solo se borra sin preguntar lo `regenerable`**, con dueño conocido. Lo que no se reconoce se cuenta como desconocido

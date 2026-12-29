@@ -4,9 +4,10 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 
+from gvsh import siblings
 from gvsh.clock import now
 from gvsh.diagnosis.reading import Outcome, Reading, Unit
-from gvsh.platforms import Answer, Capability, Platform, ReadError, Space
+from gvsh.platforms import Answer, Capability, Platform, ReadError, Reason, Space
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,53 @@ def _services(platform: Platform) -> Iterator[Measure | ReadError]:
     yield from failed.problems
 
 
+def _turns(platform: Platform) -> Iterator[Measure | ReadError]:
+    turns = siblings.turns(platform)
+    for resource in turns.resources:
+        for quantity in ("capacity", "busy", "waiting"):
+            yield Measure(quantity, getattr(resource, quantity), Unit.COUNT, turns.source, resource.name)
+        for holder in resource.holders:
+            yield Measure("holder", holder, None, turns.source, resource.name)
+        if resource.unknown:
+            yield ReadError(f"{turns.source}: {resource.name}", Reason.FAILED)
+    for model in turns.loaded:
+        yield Measure("loaded", model, None, turns.source, "ollama")
+    yield from turns.problems
+
+
+def _hardware(platform: Platform) -> Iterator[Measure | ReadError]:
+    found = siblings.hardware(platform)
+    if found.processor is not None:
+        for quantity, unit in (("name", None), ("cores", Unit.COUNT), ("threads", Unit.COUNT)):
+            value = getattr(found.processor, quantity)
+            if value is not None:
+                yield Measure(quantity, value, unit, found.source, "cpu")
+    if found.memory is not None:
+        yield Measure("memory", found.memory, Unit.BYTES, found.source)
+    for number, gpu in enumerate(found.graphics):
+        # Two can have the same name.
+        subject = f"gpu {number}"
+        yield Measure("name", gpu.name, None, found.source, subject)
+        yield Measure("memory-kind", "shared" if gpu.shared_memory else "own", None, found.source, subject)
+        if gpu.memory is not None:
+            yield Measure("memory", gpu.memory, Unit.BYTES, found.source, subject)
+    for api in found.compute_apis:
+        yield Measure("compute-api", api, None, found.source)
+
+
+def _models(platform: Platform) -> Iterator[Measure | ReadError]:
+    models = siblings.models(platform)
+    # Always there: a machine without models is not one that cannot have them.
+    yield Measure("stored-count", len(models.stored), Unit.COUNT, models.source)
+    for model in models.stored:
+        yield Measure("state", model.state, None, model.folder, model.id)
+        yield Measure("size", model.size, Unit.BYTES, model.folder, model.id)
+    for file in models.repeated:
+        yield Measure("copies", file.copies, Unit.COUNT, models.source, file.name)
+        yield Measure("reclaimable", file.reclaimable, Unit.BYTES, models.source, file.name)
+    yield from models.problems
+
+
 PROBES = (
     Probe("system", _system),
     Probe("disk", _disk),
@@ -128,6 +176,9 @@ PROBES = (
     Probe("temperature", _temperature, Capability.TEMPERATURE),
     Probe("battery", _battery, Capability.BATTERY),
     Probe("services", _services, Capability.SYSTEMD),
+    Probe("turns", _turns),
+    Probe("hardware", _hardware),
+    Probe("models", _models),
 )
 
 
