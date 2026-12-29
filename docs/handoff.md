@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-4-esqueleto`, que sale de `version/0.1.0` (abierta desde `main` el 2026-12-29) y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-4 hecha, con su revisión; falta fusionar su PR a `version/0.1.0` (lo confirma la persona). La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
-| **Último punto estable** | el último commit de `claude/sh-4-esqueleto` |
-| **Siguiente paso** | fusionar el PR de SH-4 con el CI en verde y la confirmación de la persona; luego SH-5 en `claude/sh-5-plataforma`, desde `version/0.1.0` |
+| **Rama** | `claude/sh-5-plataforma`, que sale de `version/0.1.0` y vuelve a ella por PR |
+| **Fase / tarea** | `0.1` «Ver»: SH-4 fusionada en `version/0.1.0` (PR #5, 2026-12-29); SH-5 sin empezar, solo está creada su rama. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Último punto estable** | `version/0.1.0` tras el PR #5 |
+| **Siguiente paso** | empezar SH-5: capacidades y adaptadores `steamos` y `linux`, con `/proc` y `/sys` simulados (`python3 .claude/gw/scripts/roadmap.py show SH-5`; DDD §3, §5 y §8) |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
