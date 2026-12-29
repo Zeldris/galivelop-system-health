@@ -17,12 +17,13 @@
     "gvig": {},
     "gvrun": {},
     "gvsd": {},
-    "llama-server": {"places": ["~/.local/share/galivelop-code/llama.cpp"]},
+    "llama-server": {},
     "node": {"version": ["--version"]},
     "npm": {},
     "nvidia-smi": {},
     "ollama": {},
     "pkg-config": {},
+    "playwright": {},
     "podman": {},
     "python3": {"version": ["--version"]},
     "rsvg-convert": {},
@@ -109,7 +110,7 @@
       {"tool": "git", "use": "run", "source": "prototipo/procedencia.py"},
       {"tool": "node", "use": "check", "source": ".claude/gw.json"},
       {"tool": "gvrun", "use": "check", "source": ".claude/gw.json"},
-      {"space": "~/.local/share/galivelop-audio/models", "bytes": 7440000000, "use": "run", "source": "motor/README.md, motor/sa3.md"}
+      {"space": "~/.local/share/galivelop-audio/models", "bytes": 7440000000, "use": "run", "source": "motor"}
     ]},
     {"repo": "galivelop-runtime", "read": "2026-12-29", "needs": [
       {"tool": "python3", "use": "run", "version": ">=3.10", "source": "README.md"},
@@ -126,8 +127,8 @@
     ]},
     {"repo": "galivelop-system-health", "read": "2026-12-29", "needs": [
       {"tool": "python3", "use": "run", "version": ">=3.10", "source": "pyproject.toml"},
-      {"tool": "gvrun", "use": "run", "source": "docs/ddd.md"},
-      {"tool": "gmod", "use": "run", "source": "docs/ddd.md"}
+      {"tool": "gvrun", "use": "extra", "source": "docs/ddd.md"},
+      {"tool": "gmod", "use": "extra", "source": "docs/ddd.md"}
     ]},
     {"repo": "galivelop-terminal", "read": "2026-12-29", "needs": [
       {"tool": "claude", "use": "run", "source": "README.md"},
@@ -146,6 +147,7 @@
       {"tool": "ffmpeg", "use": "run", "source": "scripts/subtitulos.py"},
       {"tool": "ffprobe", "use": "run", "source": "scripts/imagenes.py"},
       {"tool": "node", "use": "run", "source": "AGENTS.md"},
+      {"tool": "playwright", "use": "run", "folders": ["~/.cache/ms-playwright"], "source": "AGENTS.md"},
       {"tool": "gvrun", "use": "extra", "source": "AGENTS.md"},
       {"tool": "gvig", "use": "extra", "source": "scripts/plan.py"}
     ]},

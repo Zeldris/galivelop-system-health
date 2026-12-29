@@ -637,7 +637,11 @@ class ProgramTest(MachineCase):
 
     def test_relative_entries_are_not_looked_into(self):
         environ = {**ENVIRON, "PATH": "bin::."}
-        self.program({"bin/tool": PROGRAM, "tool": PROGRAM}, None, places=("bin", "/opt"), environ=environ)
+        files = {"bin/tool": PROGRAM, "tool": PROGRAM}
+        self.program(files, None, places=("bin",), environ={**ENVIRON, "PATH": "bin:/usr/bin"})
+        # Without a PATH to look into, that it is not in the places does not say that it is absent.
+        self.on(files, lambda p: self.assertFails(
+            lambda: p.program("tool", ("bin", "/opt")), "PATH", Reason.MISSING), environ)
         self.program({"opt/tool": PROGRAM}, "/opt/tool", places=("/opt/",), environ=environ)
 
     def test_nowhere_to_look(self):
@@ -694,6 +698,19 @@ class PlaceTest(MachineCase):
         self.assertEqual(platform.place("/base/models"), Place("/card/models", True, self.room("/card/models")))
         self.assertEqual(platform.place("/base/card/new"), Place("/card", False, self.room("/card")))
 
+    def test_up_from_where_a_link_leads(self):
+        platform = self.machine({"card/models": None, "card/other": None, "base": None}, "/card/other", "/card")
+        (self.root / "base/models").symlink_to("../card/models")
+        self.assertEqual(platform.place("/base/models/../other"), Place("/card/other", True, self.room("/card/other")))
+        self.assertEqual(platform.place("/base/models/../new"), Place("/card", False, self.room("/card")))
+
+    def test_link_out_of_a_simulated_root_keeps_its_name(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        platform = self.machine({"base": None}, "/base/models")
+        (self.root / "base/models").symlink_to(outside.name)
+        self.assertEqual(platform.place("/base/models"), Place("/base/models", True, self.room("/base/models")))
+
     def test_link_that_leads_nowhere(self):
         platform = self.machine({"base": None}, "/base", "/")
         (self.root / "base/card").symlink_to("../run/media/card")
@@ -749,6 +766,7 @@ class ListeningTest(MachineCase):
         cases = [
             ("tcp absent", {"proc/net/tcp6": good}, first, Reason.MISSING),
             ("empty", {"proc/net/tcp": ""}, first, Reason.MALFORMED),
+            ("without its first line", {"proc/net/tcp": good.split("\n", 1)[1]}, first, Reason.MALFORMED),
             ("cut line", {"proc/net/tcp": good + "  1: 00000000:0050\n"}, first, Reason.MALFORMED),
             ("malformed tcp6", {"proc/net/tcp": good, "proc/net/tcp6": good + "junk\n"}, second, Reason.MALFORMED),
             ("tcp6 a directory", {"proc/net/tcp": good, "proc/net/tcp6": None}, second, Reason.FAILED),
@@ -788,7 +806,8 @@ class BoxesTest(MachineCase):
         self.assertEqual(host.asked, [])
 
     def test_answers_that_cannot_be_read(self):
-        outputs = [failure(errno.EIO), "not json", "{}", '""', "null", "[1]", '[{"Id": "a"}]', '[{"Names": [1]}]']
+        outputs = [failure(errno.EIO), "not json", "{}", '""', "null", "[1]", '[{"Id": "a"}]', '[{"Names": [1]}]',
+                   '[{"Names": "dev"}]', '[{"Names": {"dev": 1}}]']
         for output in outputs:
             with self.subTest(output=str(output)):
                 reason = Reason.FAILED if isinstance(output, OSError) else Reason.MALFORMED

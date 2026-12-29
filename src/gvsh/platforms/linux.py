@@ -337,13 +337,11 @@ class Linux:
     def program(self, name: str, places: Sequence[str] = ()) -> str | None:
         """The executable `name` in PATH or else in `places`; raises ReadError.
 
-        None says that it is in none of them: if one could not be looked into, that is an error instead.
+        None says that it is in none of them: if one could not be looked into, or PATH has none, that is an error.
         """
-        directories = self._path_directories() + [place for place in places if os.path.isabs(place)]
-        if not directories:
-            raise ReadError("PATH", Reason.MISSING)
+        known = self._path_directories()
         unread = None
-        for directory in directories:
+        for directory in known + [place for place in places if os.path.isabs(place)]:
             source = f"{directory.rstrip('/')}/{name}"
             answer = self._probe(source, _runnable)
             if answer is Answer.YES:
@@ -354,6 +352,8 @@ class Linux:
             # Asked again for the reason, which an Answer does not carry.
             self._access(unread, os.stat)
             raise ReadError(unread, Reason.FAILED)
+        if not known:
+            raise ReadError("PATH", Reason.MISSING)
         return None
 
     def place(self, path: str) -> Place:
@@ -364,6 +364,8 @@ class Linux:
         if not os.path.isabs(path):
             raise ReadError(path, Reason.MISSING)
         current, exists = self._root, True
+        # As text and not normalised: `..` after a link goes up from where the link leads.
+        walked = ""
         for part in path.split("/"):
             if not part:
                 continue
@@ -380,7 +382,8 @@ class Linux:
             if not stat.S_ISDIR(info.st_mode):
                 raise ReadError(path, Reason.FAILED)
             current = step
-        real = self._real("/" + os.path.relpath(current, self._root))
+            walked += f"/{part}"
+        real = self._real(walked or "/")
         return Place(real, exists, self._space(real))
 
     def listening(self, port: int) -> bool:
@@ -484,10 +487,13 @@ class Linux:
         output = self._ask(source, lambda: self._host.run(*PODMAN_LIST))
         try:
             containers = json.loads(output)
-            names = tuple(name for container in containers for name in container["Names"])
+            listed = [container["Names"] for container in containers]
         except (ValueError, TypeError, KeyError):
             raise ReadError(source, Reason.MALFORMED) from None
-        if not isinstance(containers, list) or not all(isinstance(name, str) for name in names):
+        if not isinstance(containers, list) or not all(isinstance(names, list) for names in listed):
+            raise ReadError(source, Reason.MALFORMED)
+        names = tuple(name for names in listed for name in names)
+        if not all(isinstance(name, str) for name in names):
             raise ReadError(source, Reason.MALFORMED)
         return names
 
