@@ -44,3 +44,5 @@
 {"agent":"gw-reviewer","branch":"claude/sh-5-plataforma","cacheRead":257348,"cacheWrite":60962,"date":"2026-12-29","input":10,"model":"claude-opus-5-6","output":12771,"recorded":"2026-12-29T07:56:17Z","refs":["SH-5"],"session":"45e59c38"}
 {"agent":"gw-worker","branch":"claude/sh-5-plataforma","cacheRead":70854,"cacheWrite":2108,"date":"2026-12-29","input":4,"model":"claude-sonnet-5-6","output":150,"recorded":"2026-12-29T07:56:17Z","refs":["SH-5"],"session":"45e59c38"}
 {"agent":"main","branch":"claude/sh-5-plataforma","cacheRead":478738,"cacheWrite":13707,"date":"2026-12-29","input":8,"model":"claude-opus-5-6","output":4084,"recorded":"2026-12-29T07:56:17Z","refs":["SH-5"],"session":"45e59c38"}
+{"agent":"gw-worker","branch":"claude/sh-5-plataforma","cacheRead":147377,"cacheWrite":8957,"date":"2026-12-29","input":4,"model":"claude-sonnet-5-6","output":7594,"recorded":"2026-12-29T07:56:52Z","refs":["SH-5"],"session":"45e59c38"}
+{"agent":"main","branch":"claude/sh-5-plataforma","cacheRead":128271,"cacheWrite":438,"date":"2026-12-29","input":2,"model":"claude-opus-5-6","output":930,"recorded":"2026-12-29T07:56:52Z","refs":["SH-5"],"session":"45e59c38"}
