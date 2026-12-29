@@ -12,9 +12,11 @@ import shlex
 import sys
 from collections.abc import Sequence
 
-from gvsh import __version__, check, space
+from gvsh import __version__, check, needs_page, space
 from gvsh.areas import document as space_document, survey
 from gvsh.diagnosis import document as report_document, examine
+from gvsh.names import plain
+from gvsh.needs import document as need_document, load_catalog, survey_needs
 from gvsh.platforms import detect
 from gvsh.texts import SUPPORTED, Texts, choose_language
 
@@ -77,9 +79,16 @@ def _build_parser(texts: Texts) -> tuple[_Parser, dict[str, _Parser]]:
 
     add_options(parser, {"--version": "cli.version_help"})
     # Without SUPPRESS, the default of the command would replace what was given before its name.
-    for name, json_help in (("check", "cli.json_help"), ("space", "cli.space_json_help")):
+    for name, json_help in (
+        ("check", "cli.json_help"),
+        ("space", "cli.space_json_help"),
+        ("needs", "cli.needs_json_help"),
+    ):
         about = texts(f"cli.{name}_help")
         command = commands.add_parser(name, help=about, description=about, **settings)
+        if name == "needs":
+            arguments = command.add_argument_group(texts("cli.arguments_heading"))
+            arguments.add_argument("repo", nargs="?", help=texts("cli.repo_help"))
         add_options(command, {"--json": json_help}, default=argparse.SUPPRESS)
     return parser, commands.choices
 
@@ -103,11 +112,15 @@ def _usage_error(parser: _Parser, texts: Texts, message: str) -> int:
     return USAGE_ERROR
 
 
-def _run(command: str, texts: Texts, as_json: bool) -> None:
-    look, document, render = {
-        "check": (examine, report_document, check.render),
-        "space": (survey, space_document, space.render),
-    }[command]
+def _run(command: str, texts: Texts, as_json: bool, repo: str | None = None) -> None:
+    if command == "needs":
+        look = functools.partial(survey_needs, repo=repo)
+        document, render = need_document, functools.partial(needs_page.render, repo=repo)
+    else:
+        look, document, render = {
+            "check": (examine, report_document, check.render),
+            "space": (survey, space_document, space.render),
+        }[command]
     found = look(detect())
     # Only ASCII in JSON: the escapes of an output that cannot encode a character would not be valid there.
     print(json.dumps(document(found), indent=2, allow_nan=False) if as_json else render(found, texts))
@@ -143,8 +156,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.version:
         print(f"gvsh {__version__}")
     else:
+        repo = getattr(args, "repo", None)
+        if repo is not None:
+            known = [entry.name for entry in load_catalog().repos]
+            if repo not in known:
+                message = texts("cli.unknown_repo", repo=plain(shlex.join([repo])), choices=", ".join(known))
+                return _usage_error(current, texts, message)
         try:
-            _run(args.command, texts, args.json)
+            _run(args.command, texts, args.json, repo)
         except KeyboardInterrupt:
             return INTERRUPTED
     return 0

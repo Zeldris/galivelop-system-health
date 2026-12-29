@@ -168,6 +168,8 @@ sobreviven.
 
 **Artefactos:** `gvsh.report/0`, `gvsh.space/0`, `gvsh.plan/0`, `gvsh.receipt/0`, `gvsh.need/0`. Provisionales hasta
 que un repo los consuma.
+`gvsh.need/0` es la salida de `gvsh needs --json`. Una necesidad puede admitir alternativas a la herramienta: una
+carpeta que la sustituye o un contenedor donde puede estar, que no se mira por dentro.
 
 ## 7. Permisos
 

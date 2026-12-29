@@ -41,10 +41,13 @@ class SimulatedHost(Host):
     target that is not there does not exist, and one in `read_only` cannot be written. `failed` maps "system" and
     "user" to the output of systemctl, `podman` is that of its `system df` and `containers` that of its `ps`. `tools` maps the first two words of a
     command of another Galivelop tool, such as "gmod detect", to its output; one that is not there is not installed.
+    `versions` maps the path of a program to what it prints when asked its version. The space of "*", if given, is that
+    of any target that is not named.
     """
 
     def __init__(
-        self, spaces=None, quota=None, failed=None, read_only=(), podman=None, tools=None, containers=None
+        self, spaces=None, quota=None, failed=None, read_only=(), podman=None, tools=None, containers=None,
+        versions=None,
     ) -> None:
         self.spaces = spaces or {}
         self.answer = quota
@@ -53,12 +56,13 @@ class SimulatedHost(Host):
         self.podman = podman or failure(errno.ENOENT)
         self.tools = tools or {}
         self.containers = containers or failure(errno.ENOENT)
+        self.versions = versions or {}
         self.asked: list[str] = []
 
     def space(self, target):
         self.asked.append(target)
         blocks, free, available, inodes, inodes_available = self._given(
-            self.spaces.get(target, failure(errno.ENOENT))
+            self.spaces.get(target, self.spaces.get("*", failure(errno.ENOENT)))
         )
         return SimpleNamespace(
             f_frsize=4096,
@@ -80,6 +84,8 @@ class SimulatedHost(Host):
 
     def run(self, *command, seconds=None):
         self.asked.append(" ".join(command))
+        if command[0].startswith("/"):
+            return self._given(self.versions.get(command[0], failure(errno.ENOENT)))
         if command[0] == "podman":
             return self._given(self.containers if command[1] == "ps" else self.podman)
         if command[0] in ("gvrun", "gmod"):
