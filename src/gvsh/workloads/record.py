@@ -24,16 +24,16 @@ def _fail(what: str, problem: str) -> None:
     raise ValueError(f"{what}: {problem}")
 
 
-def _object(value: object, keys: tuple[str, ...], what: str) -> dict:
+def _object(value: object, kind: type, what: str) -> dict:
+    """The fields of the NamedTuple `kind` that `value` has. Only one with a default may be missing, and any other
+    key is left out: what is saved must survive a field being added by this gvsh or by a newer one.
+    """
     if not isinstance(value, dict):
         _fail(what, "not an object")
-    for key in keys:
-        if key not in value:
+    for key in kind._fields:
+        if key not in value and key not in kind._field_defaults:
             _fail(what, f"{key} is missing")
-    for key in value:
-        if key not in keys:
-            _fail(what, f"unknown key {key}")
-    return value
+    return {key: value[key] for key in kind._fields if key in value}
 
 
 def _text(value: object, what: str) -> str:
@@ -76,13 +76,13 @@ def _mapping(read: Callable) -> Callable:
 
 
 def _room(value: object, what: str) -> Room:
-    data = _object(value, Room._fields, what)
-    return Room(**{key: _whole(data[key], f"{what}: {key}") for key in Room._fields})
+    data = _object(value, Room, what)
+    return Room(**{key: _whole(item, f"{what}: {key}") for key, item in data.items()})
 
 
 def _heat(value: object, what: str) -> Heat:
-    data = _object(value, Heat._fields, what)
-    return Heat(_number(data["highest"], f"{what}: highest"), _optional(_number)(data["limit"], f"{what}: limit"))
+    readers = {"highest": _number, "limit": _optional(_number)}
+    return Heat(**{key: readers[key](item, f"{what}: {key}") for key, item in _object(value, Heat, what).items()})
 
 
 def _unread(value: object, what: str) -> tuple[Unread, ...]:
@@ -90,7 +90,7 @@ def _unread(value: object, what: str) -> tuple[Unread, ...]:
         _fail(what, "not a list")
     found = []
     for item in value:
-        data = _object(item, Unread._fields, what)
+        data = _object(item, Unread, what)
         reason = _text(data["reason"], f"{what}: reason")
         if reason not in [known.value for known in Reason]:
             _fail(what, f"unknown reason {reason}")
@@ -123,5 +123,4 @@ _READERS = {
 
 def from_data(data: object) -> Run:
     """The `Run` that `to_data` gave; raises ValueError, saying what is wrong."""
-    data = _object(data, Run._fields, "run")
-    return Run(**{key: _READERS[key](data[key], key) for key in Run._fields})
+    return Run(**{key: _READERS[key](value, key) for key, value in _object(data, Run, "run").items()})

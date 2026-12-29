@@ -125,7 +125,8 @@ def _workload(entry: object, repo: str) -> Workload:
     source = entry["source"]
     if source is not None:
         parts = _text(source, f"{repo}: source").split("/")
-        _require(parts[0] not in ("", "~") and ".." not in parts, f"{repo}: source: not of the repo: {source}")
+        inside = parts[0] != "" and not parts[0].startswith("~") and ".." not in parts
+        _require(inside, f"{repo}: source: not of the repo: {source}")
 
     texts = [*command, *(part for item in before for part in item), *environment.values(), *changes]
     if config is not None:
