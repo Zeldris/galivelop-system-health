@@ -8,7 +8,7 @@ from unittest import mock
 
 from gvsh import siblings
 from gvsh.diagnosis import Outcome, take
-from gvsh.platforms import Platform, ReadError, Reason, detect
+from gvsh.platforms import ReadError, Reason, detect
 from gvsh.platforms.host import Host
 from tests.machines import (
     deck_host,
@@ -69,7 +69,7 @@ class TurnsTest(SiblingCase):
         status["resources"] = {"gpu": {"busy": None, "holder": {}, "capacity": 1, "waits": []}}
         self.values(
             "turns", json.dumps(status),
-            [("gpu", "capacity", 1), ("gpu", "busy", 0), ("gpu", "waiting", 0)],
+            [("gpu", "capacity", 1), ("gpu", "waiting", 0)],
             [("gvrun status --json: gpu", Reason.FAILED), ("/state/resources.json", Reason.MALFORMED)],
         )
 
@@ -79,6 +79,22 @@ class TurnsTest(SiblingCase):
         self.read("turns", json.dumps(status), lambda readings: self.assertEqual(
             [(r.quantity, r.value) for r in readings if r.subject == "gpu"],
             [("capacity", 1), ("busy", 1), ("waiting", 0)]))
+
+    def test_a_busy_slot_with_a_null_holder(self):
+        status = json.loads(gvrun_status("x"))
+        status["resources"]["gpu"]["holder"] = None
+        self.read("turns", json.dumps(status), lambda readings: self.assertEqual(
+            [(r.quantity, r.value) for r in readings if r.subject == "gpu"],
+            [("capacity", 1), ("busy", 1), ("waiting", 0)]))
+
+    def test_a_slot_over_a_lowered_capacity(self):
+        for first, busy, holders in ((None, 0, ["b"]), ("a", 1, ["a", "b"])):
+            status = json.loads(gvrun_status(cpu=(first, "b")))
+            status["resources"]["cpu"]["capacity"] = 1
+            expected = [("capacity", 1), ("busy", busy), ("waiting", 0)] + [("holder", app) for app in holders]
+            with self.subTest(first=first):
+                self.read("turns", json.dumps(status), lambda readings: self.assertEqual(
+                    [(r.quantity, r.value) for r in readings if r.subject == "cpu"], expected))
 
 
 class HardwareTest(SiblingCase):
@@ -135,10 +151,13 @@ class FailureTest(SiblingCase):
             "turns": [
                 {"schema": "gvrun.status/1"}, {"resources": []}, {"ollama": None}, {"warnings": [1]},
                 {"resources": {"gpu": {"busy": 1, "holder": {}, "capacity": 1, "waits": []}}},
-                {"resources": {"gpu": {"busy": True, "holder": None, "capacity": 1, "waits": []}}},
+                {"resources": {"gpu": {"busy": True, "holder": [], "capacity": 1, "waits": []}}},
                 {"resources": {"gpu": {"busy": True, "holder": {}, "capacity": True, "waits": []}}},
+                {"resources": {"gpu": {"busy": False, "holder": {}, "capacity": 10**400, "waits": []}}},
+                *({"warnings": [{"code": "status.bad_resources", "params": params}]} for params in (None, [], "x")),
             ],
-            "hardware": [{"schema": "gmod.machine/1"}, {"cpu": {}}, {"ramMiB": "8"}, {"ramMiB": -1}, {"gpus": [{}]}],
+            "hardware": [{"schema": "gmod.machine/1"}, {"cpu": {}}, {"ramMiB": "8"}, {"ramMiB": -1}, {"gpus": [{}]},
+                         {"ramMiB": 10**400}, {"ramMiB": 2**62}],
             "models": [{"schema": None}, {"variants": {}}, {"duplicates": [{"name": "a"}]}, {"problems": None}],
         }
         for probe, source in COMMANDS.items():
@@ -162,15 +181,23 @@ class RealMachineTest(unittest.TestCase):
             os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
             self.assertEqual(Host().run("python3", "-c", "import sys; print(sys.dont_write_bytecode)"), "True\n")
 
-    def test_installed_tools_keep_their_contract(self):
-        platform: Platform = detect()
-        for ask in (siblings.turns, siblings.hardware, siblings.models):
-            with self.subTest(ask=ask.__name__):
-                try:
-                    ask(platform)
-                except ReadError as error:
-                    # Not installed, or without that command; what it prints must be understood.
-                    self.assertIn(error.reason, (Reason.MISSING, Reason.FAILED))
+    def installed(self, ask):
+        """What it prints must be understood; a tool that is not there or lacks the command checks nothing."""
+        try:
+            ask(detect())
+        except ReadError as error:
+            if error.reason not in (Reason.MISSING, Reason.FAILED):
+                raise
+            self.skipTest(f"{error.source}: {error.reason.value}")
+
+    def test_installed_gvrun_status_keeps_its_contract(self):
+        self.installed(siblings.turns)
+
+    def test_installed_gmod_detect_keeps_its_contract(self):
+        self.installed(siblings.hardware)
+
+    def test_installed_gmod_inventory_keeps_its_contract(self):
+        self.installed(siblings.models)
 
 
 if __name__ == "__main__":

@@ -48,6 +48,8 @@
   `schemas`).
 - (2026-12-29) `gmod` no está instalado en la máquina de desarrollo (`command -v gmod`), y `gmod inventory` aún no está en ninguna versión publicada de `galivelop-models`: hasta entonces `gvsh check` dice que no pudo mirar el hardware para modelos ni los modelos. Probado con su rama `claude/h23-inventory`. Instalarlo lo decide la persona.
 - (2026-12-29) `gvsh` busca `gvrun` y `gmod` en el PATH. Un servicio de systemd puede no tener `~/.local/bin` en el suyo, y saldrían como que no existen: mirarlo en la vigilancia (`0.3`) y en SH-10.
+- (2026-12-29) El test que pregunta a los `gvrun` y `gmod` instalados se salta, con su motivo, donde no están; `REVIEW.md` pide que uno así falle en el CI. Hacerlo cuando `gmod inventory` esté publicado y el CI pueda instalarlos.
+- (2026-12-29) Sin comprobar: si `gvrun` puede apuntar a un Ollama de otra máquina. Entonces `gvsh check` usaría la red a través de él (invariante 1); preguntarlo a `galivelop-runtime`.
 
 ## Decidido
 

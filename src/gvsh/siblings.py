@@ -19,8 +19,9 @@ T = TypeVar("T")
 TURNS = (("gvrun", "status", "--json"), "gvrun.status/0")
 HARDWARE = (("gmod", "detect", "--json"), "gmod.machine/0")
 MODELS = (("gmod", "inventory", "--json"), "gmod.inventory/0")
-# gmod gives nvidia-smi 10 s.
-SECONDS = 20
+# gmod gives nvidia-smi 10 s (read in the code of galivelop-models v0.7.2, 2026-12-29); the three calls stay under the
+# minute of the diagnosis.
+SECONDS = 15
 MIB = 1024 * 1024
 
 
@@ -29,6 +30,7 @@ class Resource:
     """Something gvrun gives turns of, such as "gpu". `unknown` slots could not be told free or busy.
 
     `holders` are the applications that have a turn and say who they are; `waiting` counts those that want one.
+    A slot beyond a capacity that was lowered is not in `busy` or `unknown`, but its holder still has a turn.
     """
 
     name: str
@@ -114,7 +116,8 @@ def _is(value: object, kind: type[T]) -> T:
 
 
 def _count(value: object) -> int:
-    if _is(value, int) < 0:
+    # A larger one does not fit the float of the text output.
+    if not 0 <= _is(value, int) < 2**63:
         raise ValueError(value)
     return value
 
@@ -147,12 +150,19 @@ def _resource(name: str, entry: dict) -> Resource:
     # The gpu is its only slot; a holder without a valid record is {}.
     slots = _is(entry["slots"], list) if "slots" in entry else [entry]
     busy = [_maybe(slot["busy"], lambda value: _is(value, bool)) for slot in slots]
-    holders = [_is(slot["holder"], dict).get("app") for slot, taken in zip(slots, busy) if taken]
+    holders = [
+        (_maybe(slot["holder"], lambda value: _is(value, dict)) or {}).get("app")
+        for slot, taken in zip(slots, busy)
+        if taken
+    ]
+    capacity = _count(entry["capacity"])
+    # gvrun also lists the slots still held from before the capacity was lowered.
+    counted = [taken for slot, taken in zip(slots, busy) if "slots" not in entry or _count(slot["slot"]) < capacity]
     return Resource(
         name,
-        _count(entry["capacity"]),
-        busy.count(True),
-        busy.count(None),
+        capacity,
+        counted.count(True),
+        counted.count(None),
         tuple(holder for holder in holders if isinstance(holder, str)),
         len(_is(entry["waits"], list)),
     )
@@ -163,7 +173,7 @@ def _turns(document: dict, source: str) -> Turns:
     for warning in _is(document["warnings"], list):
         # Then gvrun gives the gpu alone. Its other warnings are for `gvrun doctor`.
         if warning["code"] == "status.bad_resources":
-            path = warning["params"].get("path")
+            path = _is(warning["params"], dict).get("path")
             problems.append(ReadError(path if isinstance(path, str) else source, Reason.MALFORMED))
     return Turns(
         tuple(_resource(name, entry) for name, entry in _is(document["resources"], dict).items()),
@@ -175,7 +185,7 @@ def _turns(document: dict, source: str) -> Turns:
 
 def _hardware(document: dict, source: str) -> Hardware:
     def mebibytes(value: object) -> int:
-        return _count(value) * MIB
+        return _count(_count(value) * MIB)
 
     return Hardware(
         _maybe(

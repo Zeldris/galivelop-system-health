@@ -30,7 +30,7 @@ class Measured:
     """A number to compare, or None, with `why`, if the machine does not give what it takes to judge the readings.
 
     `available` is the room left in bytes, when the metric is about room; `groups` is what a count is made of,
-    largest first.
+    the ones to name first.
     """
 
     value: float | None
@@ -159,7 +159,7 @@ def _repeated_models(readings: Iterable[Reading]) -> Iterator[Measured]:
     found = list(readings)
     copies = [reading for reading in found if reading.quantity == "copies"]
     sizes = [reading for reading in found if reading.quantity == "reclaimable"]
-    files = sorted(zip(copies, sizes), key=lambda pair: (-pair[0].value, -pair[1].value))
+    files = sorted(zip(copies, sizes), key=lambda pair: (-pair[1].value, -pair[0].value))
     if files:
         yield Measured(
             sum(size.value for _, size in files),

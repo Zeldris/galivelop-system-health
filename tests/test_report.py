@@ -8,6 +8,7 @@ from importlib import resources
 
 from gvsh.check import render
 from gvsh.diagnosis import KIND, document, examine, load_rules
+from gvsh.names import utf8
 from gvsh.texts import SUPPORTED, Texts, load_catalog
 from tests.machines import (
     SimulatedHost,
@@ -107,6 +108,22 @@ class DocumentTest(ReportCase):
             json.dumps(document(report), ensure_ascii=False).encode("utf-8")
 
         self.on(*bad_day(), check)
+
+    def test_utf8(self):
+        for name, expected in (("a\u00f1\U0001f600", "a\u00f1\U0001f600"), ("\udcff\udc80", "\\xff\\x80"),
+                               ("\ud800\udc7f\udd00\udfff", "\ufffd" * 4)):
+            with self.subTest(name=ascii(name)):
+                self.assertEqual(utf8(name), expected)
+
+    def test_a_surrogate_that_is_no_byte(self):
+        host = pc_host()
+        host.tools["gmod inventory"] = gmod_inventory([("\ud800", "complete", 1, "/m")], [("\ud800", 2, 5)])
+
+        def check(report):
+            json.dumps(document(report), ensure_ascii=False).encode("utf-8")
+            render(report, Texts("en")).encode("utf-8")
+
+        self.on(linux_pc(), host, check)
 
 
 class TextTest(ReportCase):
@@ -245,6 +262,16 @@ class TextTest(ReportCase):
             self.assertEqual(render(report, Texts("es")).splitlines()[0], (
                 "AVISO: unidades de systemd fallidas en el sistema: 12. "
                 "Son a@ (2), b@ (2), c@ (2), d@ (2), e@ (2), y 2 más."))
+
+        self.on(linux_pc(), host, check)
+
+    def test_the_largest_repeated_models_are_named_first(self):
+        host = pc_host()
+        small = [(f"{name}.gguf", 3, 5) for name in "abcde"]
+        host.tools["gmod inventory"] = gmod_inventory(repeated=[*small, ("large.gguf", 2, 40_000_000_000)])
+
+        def check(report):
+            self.assertIn("large.gguf (2), a.gguf (3)", render(report, Texts("en")))
 
         self.on(linux_pc(), host, check)
 

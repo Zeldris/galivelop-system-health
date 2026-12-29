@@ -124,6 +124,9 @@ def _turns(platform: Platform) -> Iterator[Measure | ReadError]:
     turns = siblings.turns(platform)
     for resource in turns.resources:
         for quantity in ("capacity", "busy", "waiting"):
+            # A count without the slots that could not be read would pass for free.
+            if quantity == "busy" and resource.unknown:
+                continue
             yield Measure(quantity, getattr(resource, quantity), Unit.COUNT, turns.source, resource.name)
         for holder in resource.holders:
             yield Measure("holder", holder, None, turns.source, resource.name)

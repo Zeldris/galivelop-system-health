@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-9-consumir`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-8 fusionada (PR #9); SH-9 programada, falta su revisión y su PR. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
+| **Fase / tarea** | `0.1` «Ver»: SH-8 fusionada (PR #9); SH-9 programada y revisada, con los arreglos hechos; falta fusionar su PR. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
 | **Último punto estable** | `version/0.1.0` con SH-8 fusionada y el CI en verde |
-| **Siguiente paso** | SH-9: revisión del diff contra `version/0.1.0`, arreglos y PR; después, SH-20 |
+| **Siguiente paso** | SH-9: fusionar su PR a `version/0.1.0` con el CI en verde; después, SH-20 |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
@@ -25,6 +25,7 @@ con las reglas de `catalogs/rules.json` y el informe `gvsh.report/0`; `gvsh spac
 
 1. 2026-12-29 — SH-9: sondas `turns`, `hardware` y `models`, con lo que contestan `gvrun` y `gmod`, y aviso de archivos de
    modelos repetidos. Sin la herramienta, el informe lo dice. Probado en la Deck con las órdenes reales.
+   Revisión: siete hallazgos arreglados, ninguno grave.
 2. 2026-12-29 — SH-8: `gvsh space`, que reparte cada disco por dueño y clase, con lo que podman dice de lo suyo, y
    `gvsh.space/0`. Un sitio montado varias veces cuenta una, y ante la duda una zona no sale como borrable. Revisión:
    27 hallazgos arreglados, dos más en la revisión de esos arreglos, y los leves en pendientes.
