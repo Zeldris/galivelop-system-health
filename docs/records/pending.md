@@ -24,7 +24,21 @@
 - (2026-12-29) `gvsh space` no dice si una zona está en uso ni cuándo se usó: hace falta antes de que un plan
   proponga borrar algo.
 - (2026-12-29) El test de `gvsh space` en la máquina real solo corre en el CI, porque recorre todos los discos. En la
-  Deck se comprobó a mano el 2026-12-29 con `gvsh space`: 34 s, y las zonas suman 191,6 de los 193,0 GB de `/home`.
+  Deck se comprobó a mano el 2026-12-29 con `gvsh space`: 44 s, y las zonas suman 191,5 de los 193,0 GB de `/home`.
+- (2026-12-29) Para SH-11, condición del plan: `steamapps/common` sale como `downloadable`, pero algunos juegos guardan
+  ahí partidas y mods. Antes de proponer borrarlo hay que buscarlos.
+- (2026-12-29) Leves de la revisión de SH-8, en montajes: un disco montado sobre un sitio con dueño (`/nix`) pierde ese
+  dueño, porque gana el patrón `{disk}`; el mismo disco montado por partes fuera de la carpeta personal no se dice;
+  `/root` o `/srv` como subvolúmenes propios salen como discos de datos; un repo montado aparte dentro de otro toma la
+  clase del catálogo; un disco local montado dentro de una carpeta en red se mira; no se ha probado con una microSD
+  cifrada ni con varias particiones.
+- (2026-12-29) Leves de la revisión de SH-8, en el recorrido: un archivo con enlaces duros cuenta en la primera zona que
+  lo ve; no está escrito de dónde salen `WORKERS`, `BATCH` y `SHARE` (`areas/walk.py`); un worktree cuyo repo está en un
+  NFS caído puede colgar la lectura; un `.git` que es un enlace simbólico no se ve, y ese repo dentro de `target` saldría
+  como `regenerable` (arreglarlo antes de que SH-11 borre nada).
+- (2026-12-29) Leves de la revisión de SH-8, en podman: no se lee el `graphroot` de `storage.conf`; uno antiguo, con
+  BoltDB, sale como vacío; si no se ha usado desde el arranque, el motivo que se enseña («…/alive (no existe)») no se
+  entiende; ningún test llama al podman real.
 - (2026-12-29) Para SH-10: ningún test cubre el empaquetado (el punto de entrada y que el wheel lleve los JSON de `catalogs`, `locales` y
   `schemas`).
 

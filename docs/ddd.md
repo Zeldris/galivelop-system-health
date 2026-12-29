@@ -84,7 +84,9 @@ cuenta:
 2. **Cuidado (núcleo).** Remedios, planes, acciones y recibos. Es la única puerta por la que se cambia algo: los
    contextos 3, 4 y 5 proponen acciones y este las ejecuta.
 3. **Espacio.** Zonas, dueños y clases: disco interno, microSD, `/tmp`, contenedores y Flatpak. Dice quién ocupa qué,
-   cuánto se puede recuperar y qué conviene mover.
+   cuánto se puede recuperar y qué conviene mover. Cada carpeta se cuenta una vez, aunque su disco esté montado en
+   varios sitios; un montaje que no se mira (en red, por ejemplo) sale como no mirado. Ante la duda, una zona no sale
+   como `regenerable` ni `downloadable`.
 4. **Aprovisionamiento.** Herramientas y necesidades. Compara lo que los repos piden con lo que hay, instala lo que
    falta y lo repone tras una actualización de SteamOS. El catálogo de necesidades vive en este repo (D-5).
 5. **Optimización (núcleo).** Cargas, frenos, perfiles y ensayos: qué limita a cada repo y qué ajuste lo mejora de

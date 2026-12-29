@@ -548,7 +548,7 @@ class MountTest(SurveyCase):
         areas, found = self.paths(self.ROOT + "21 20 0:50 / /home rw - nfs4 server:/share rw\n", {"home/user/a": "1"})
         home = areas["/home/user"]
         self.assertEqual((home.disk, home.size, home.unread), (None, 0, 1))
-        self.assertIn("  ~: it takes more, because not all of it could be entered (1)",
+        self.assertIn("  ~: it is on the network or on a disk that is not looked at",
                       render(found, Texts("en")).splitlines())
 
     def test_a_disk_inside_home(self):
@@ -643,7 +643,7 @@ class TextTest(SurveyCase):
                 "     2,0 kB  ccache: se rehace solo",
                 "     1,5 kB  tú: datos personales",
                 "      700 B  sin dueño conocido: ~/.cache/\\xff\\n\\x1b[31m (700 B)",
-                "   159,7 MB  en sitios que gvsh no mira",
+                "   159,7 MB  sin repartir: sitios que no se miran, sin permiso o del propio sistema de archivos",
             ])
             self.assertIn("\n\n".join((
                 "Por clase:\n"

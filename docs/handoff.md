@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-8-zonas`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-7 fusionada (PR #8); SH-8 programada, con `gvsh space` y sus tests; falta la revisión y el PR. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
-| **Último punto estable** | el commit de `gvsh space`, con el check en verde en local |
-| **Siguiente paso** | revisión de SH-8 (fase 1) con un subagente limpio, sus arreglos y el PR a `version/0.1.0` |
+| **Fase / tarea** | `0.1` «Ver»: SH-7 fusionada (PR #8); SH-8 programada y revisada, con 27 hallazgos arreglados; falta una revisión corta de esos arreglos y el PR. Q-11 (podman) espera a la persona. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
+| **Último punto estable** | los arreglos de la revisión de SH-8 unidos, con el check en verde en local |
+| **Siguiente paso** | revisión corta de los arreglos de SH-8 (`e0693bf...claude/sh-8-zonas`, sobre todo `survey.py` y `walk.py`) y el PR a `version/0.1.0` |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
