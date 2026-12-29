@@ -30,7 +30,7 @@ Sin código y sin publicar.
 | SH-7 | Reglas, hallazgos y `gvsh check`, con `gvsh.report/0` | hecho (2026-12-29) |
 | SH-8 | Zonas, dueños, clases y `gvsh space`, incluidos contenedores, Flatpak y microSD | hecho (2026-12-29) |
 | SH-9 | Consumir `gvrun status`, `gmod detect` y `gmod inventory`; si no están, el informe lo dice | hecho (2026-12-29) |
-| SH-20 | Catálogo de necesidades (`gvsh.need/0`) con lo que hoy usa cada repo, y `gvsh needs` | pendiente |
+| SH-20 | Catálogo de necesidades (`gvsh.need/0`) con lo que hoy usa cada repo, y `gvsh needs` | hecho (2026-12-29) |
 | SH-42 | Cargas: la tarea pesada típica de cada repo, su medida de partida y su freno, con turno de `gvrun` | pendiente |
 | SH-43 | Orden de los hallazgos por lo que ayudan a los repos (D-12) | pendiente |
 | SH-18 | `gvsh ready`: si se puede lanzar ahora algo pesado | pendiente |
