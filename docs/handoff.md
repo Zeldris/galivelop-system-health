@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/sh-5-plataforma`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-5 cerrada en su rama, a falta de fusionar su PR en `version/0.1.0`. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega. Presupuesto de compactaciones: 1 |
-| **Último punto estable** | el último commit de `claude/sh-5-plataforma`, con el check en verde |
-| **Siguiente paso** | con el CI en verde y la confirmación de la persona, fusionar el PR de SH-5 en `version/0.1.0`. Después, SH-6 en `claude/sh-6-sondas` desde ella: sondas y lecturas sobre `gvsh.platforms` (`python3 .claude/gw/scripts/roadmap.py show SH-6`; DDD §2, §3 y §8), con lo apuntado para SH-6 en pendientes |
+| **Rama** | `claude/sh-6-sondas`, que sale de `version/0.1.0` y vuelve a ella por PR |
+| **Fase / tarea** | `0.1` «Ver»: SH-5 fusionada en `version/0.1.0` (PR #6, 2026-12-29, con confirmación de la persona); SH-6 sin empezar, solo está creada su rama. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Último punto estable** | `version/0.1.0` tras el PR #6 |
+| **Siguiente paso** | empezar SH-6: sondas y lecturas sobre `gvsh.platforms` (`python3 .claude/gw/scripts/roadmap.py show SH-6`; DDD §2, §3 y §8), empezando por lo apuntado para SH-6 en `docs/records/pending.md`: ampliar `Platform` y la ruta de origen de cada lectura |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
