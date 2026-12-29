@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-5-plataforma`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-4 fusionada en `version/0.1.0` (PR #5, 2026-12-29); SH-5 sin empezar, solo está creada su rama. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega |
+| **Fase / tarea** | `0.1` «Ver»: SH-5 a medias. Hecho: `src/gvsh/platforms/` con sus tests en la rama local `agent/SH-5-platforms` (sin subir), revisado: 3 medios y 8 leves. Falta: los cinco arreglos en esa misma rama, fusionarla aquí y el PR. La Petición `P-e2yk10` al workflow (gancho de firmas) espera su Entrega. Presupuesto de compactaciones: 1 |
 | **Último punto estable** | `version/0.1.0` tras el PR #5 |
-| **Siguiente paso** | empezar SH-5: capacidades y adaptadores `steamos` y `linux`, con `/proc` y `/sys` simulados (`python3 .claude/gw/scripts/roadmap.py show SH-5`; DDD §3, §5 y §8) |
+| **Siguiente paso** | comprobar los arreglos de la revisión en `agent/SH-5-platforms`, fusionarla con `merge-branch.sh`, añadir `tests/test_platforms.py` a `testMap`, marcar SH-5 en el roadmap y abrir el PR a `version/0.1.0` |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
