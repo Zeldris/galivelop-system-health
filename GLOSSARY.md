@@ -52,6 +52,7 @@ Salen del [DDD §2](docs/ddd.md#2-lenguaje-del-dominio); si uno cambia, cambia e
 - **Capacidad** (`Capability`): Algo que una máquina ofrece o no, o no se sabe: batería, control de potencia, Steam, microSD. Sondas y remedios dicen cuáles necesitan.
 - **Proceso parado** (`IdleProcess`): Un proceso abierto que no está trabajando, según el [§7](docs/ddd.md#7-permisos).
 - **Carga** (`Workload`): Una tarea pesada típica de un repo (una imagen, una compilación, un render), con su medida de partida: tiempo, memoria, disco y temperatura.
+- **Medida** (`Run`): Una ejecución medida de una carga. La de partida es la primera válida: acabó bien y nadie más tenía turno.
 - **Freno** (`Bottleneck`): Lo que limita una carga: memoria, disco, `/tmp`, GPU, CPU, temperatura o una herramienta que falta.
 - **Equipo** (`Equipment`): El hardware que la persona usa o tiene: lo que se detecta y lo que ella declara.
 - **Ensayo** (`Trial`): Un ajuste aplicado por un tiempo, con medidas de antes y después; acaba en «se queda» o «se deshace».

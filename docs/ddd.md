@@ -71,6 +71,7 @@ cuenta:
 | Capacidad | `Capability` | Algo que una máquina ofrece o no, o no se sabe: batería, control de potencia, Steam, microSD. Sondas y remedios dicen cuáles necesitan |
 | Proceso parado | `IdleProcess` | Un proceso abierto que no está trabajando, según el [§7](#7-permisos) |
 | Carga | `Workload` | Una tarea pesada típica de un repo (una imagen, una compilación, un render), con su medida de partida: tiempo, memoria, disco y temperatura |
+| Medida | `Run` | Una ejecución medida de una carga. La **de partida** es la primera válida: acabó bien y nadie más tenía turno |
 | Freno | `Bottleneck` | Lo que limita una carga: memoria, disco, `/tmp`, GPU, CPU, temperatura o una herramienta que falta |
 | Equipo | `Equipment` | El hardware que la persona usa o tiene: lo que se detecta y lo que ella declara |
 | Ensayo | `Trial` | Un ajuste aplicado por un tiempo, con medidas de antes y después; acaba en «se queda» o «se deshace» |
@@ -90,7 +91,10 @@ cuenta:
 4. **Aprovisionamiento.** Herramientas y necesidades. Compara lo que los repos piden con lo que hay, instala lo que
    falta y lo repone tras una actualización de SteamOS. El catálogo de necesidades vive en este repo (D-5).
 5. **Optimización (núcleo).** Cargas, frenos, perfiles y ensayos: qué limita a cada repo y qué ajuste lo mejora de
-   verdad (memoria, intercambio, GPU, CPU, potencia, servicios de fondo, suspensión).
+   verdad (memoria, intercambio, GPU, CPU, potencia, servicios de fondo, suspensión). El catálogo de cargas dice la
+   orden de cada repo, o por qué no tiene carga pesada (D-15). Se mide la máquina y no el proceso, porque hay cargas que
+   corren en un contenedor o las hace un servicio: tiempo, memoria libre mínima, intercambio, disco, `/tmp`,
+   temperatura, uso de la GPU y lo que las tareas esperan por CPU, disco y memoria según el kernel. De ahí sale el freno.
 6. **Vigilancia.** Repite el diagnóstico cada cierto tiempo, guarda el historial, avisa y cierra procesos parados.
 7. **Juegos.** Todo lo de jugar en la Deck: biblioteca y en qué disco va cada juego, cachés de shaders, versiones de
    Proton, perfil por juego y copia de las partidas (D-10).
@@ -147,8 +151,8 @@ sobreviven.
   datos: añadir una herramienta o una zona no toca código.
 - **Flujo:** `Probe` → `Reading` → `Rule` → `Finding` → `Remedy` → `Plan` → permiso → `Action` → comprobación →
   `Receipt`.
-- **Estado local:** `~/.local/state/gvsh/` (historial, recibos, ensayos, equipo declarado y cuaderno de
-  root). Nada de la máquina va al repo.
+- **Estado local:** `~/.local/state/gvsh/` (historial, medidas, recibos, ensayos, equipo declarado y
+  cuaderno de root). Nada de la máquina va al repo.
 
 **Órdenes previstas:**
 
@@ -160,14 +164,15 @@ sobreviven.
 | `gvsh apply <plan>` | Lo hace, con el permiso que pida cada acción, y deja recibo |
 | `gvsh undo <recibo>` | Lo deshace |
 | `gvsh needs [<repo>]` | Qué le falta a la máquina para ese repo |
+| `gvsh measure [<repo>]` | Lanza la carga de un repo con turno de `gvrun`, la mide y dice su freno. Sin repo, enseña lo ya medido y no lanza nada |
 | `gvsh ready [<repo>]` | ¿Se puede lanzar ahora algo pesado? Sitio, memoria, `/tmp`, temperatura |
 | `gvsh root` | Lo que hay en el cuaderno de root, y si lo marcado como lanzado surtió efecto |
 | `gvsh profile <nombre>` | Aplica un perfil |
 | `gvsh games` | Juegos: sitio, disco, Proton y partidas sin copia |
 | `gvsh gear` | Equipo: estado y mejoras posibles |
 
-**Artefactos:** `gvsh.report/0`, `gvsh.space/0`, `gvsh.plan/0`, `gvsh.receipt/0`, `gvsh.need/0`. Provisionales hasta
-que un repo los consuma.
+**Artefactos:** `gvsh.report/0`, `gvsh.space/0`, `gvsh.plan/0`, `gvsh.receipt/0`, `gvsh.need/0`, `gvsh.measure/0`.
+Provisionales hasta que un repo los consuma.
 `gvsh.need/0` es la salida de `gvsh needs --json`. Una necesidad puede admitir alternativas a la herramienta: una
 carpeta que la sustituye o un contenedor donde puede estar, que no se mira por dentro. Con una versión pedida vale
 cualquiera de las instaladas, en PATH o en los sitios del catálogo. De un sitio, `there` dice los bytes que hay.
@@ -190,6 +195,10 @@ El catálogo dice qué remedios pueden ser `auto`, y esa lista la aprueba la per
 persona la lanza cuando quiere y la marca; después `gvsh` comprueba si surtió efecto. Lo urgente, además, se pide en el
 momento. Hasta que exista `gvsh`, el cuaderno es [`docs/sudo.md`](sudo.md).
 
+**Medir una carga (D-13).** `gvsh measure <repo>` ejecuta la orden del propio repo, que deja allí lo suyo (su `target`, una
+imagen de prueba). Siempre es `ask`: enseña la orden, la carpeta y el turno, y pide un sí cada vez. Usa la variante corta
+si la hay.
+
 **Procesos (D-7).** Uno está **parado** si no tiene turno en `gvrun`, no ha gastado CPU, GPU ni disco durante un rato, no
 atiende a nadie y el catálogo lo marca como cerrable. Entonces `gvsh` puede cerrarlo, pidiéndole que termine y sin
 forzarlo. Si está **trabajando**, nunca lo cierra: pide por `gvsd` al repo dueño que pare. Un mensaje de `gvsd` no es
@@ -198,7 +207,9 @@ inmediato, así que en un caso crítico avisa a la vez a la persona en la pantal
 ## 8. Invariantes (cada una con su test)
 
 1. **Diagnosticar no cambia nada:** ni archivos fuera de su estado local, ni ajustes, ni red. Preguntar a un servicio de
-   la propia máquina (`gvrun status` lo hace con Ollama) no es usar la red.
+   la propia máquina (`gvrun status` lo hace con Ollama) no es usar la red. Excepción (D-16): podman, al decir cuánto
+   guarda, reescribe una marca y unos cierres suyos; solo se le pregunta si ya está en uso. `gvsh measure <repo>` no es
+   diagnosticar.
 2. **Nada cambia sin permiso:** o es un beneficio seguro con sus cinco puntos comprobados, o la persona dijo que sí a ese
    plan.
 3. **Solo se borra sin preguntar lo `regenerable`**, con dueño conocido. Lo que no se reconoce se cuenta como desconocido
@@ -212,11 +223,13 @@ inmediato, así que en un caso crítico avisa a la vez a la persona en la pantal
 9. **Toda descarga lleva versión fijada, origen y sha256.** Si no coincide, no se instala.
 10. **Una lectura que falla no es un «bien»:** el informe dice qué no se pudo mirar. Una capacidad que la máquina no tiene
     sale como «no aplica».
-11. **No se toca una máquina ocupada:** con un turno de `gvrun` cogido, no se cambian ajustes ni se hace trabajo pesado.
+11. **No se toca una máquina ocupada:** con un turno de `gvrun` cogido, no se cambian ajustes ni se hace trabajo pesado,
+    tampoco medir una carga.
 12. **Un proceso que trabaja no se cierra nunca.**
 13. **Un ajuste no se queda sin ensayo** con la carga de un repo, o con un juego si es del perfil de juego. Si esa carga
     mejora pero otra empeora, no se queda para todas: va a un perfil. Nunca sale del rango que da el sistema.
-14. **Ningún otro repo se modifica desde `gvsh`:** se le pide por `gvsd`.
+14. **Ningún otro repo se modifica desde `gvsh`:** se le pide por `gvsd`. Excepción (D-13): lo que escribe la orden de un
+    repo al medir su carga, con el sí de la persona.
 15. **Fuera de Plataforma no se nombra SteamOS:** los demás contextos pasan sus tests con los dos adaptadores.
 16. **El orden de los hallazgos sigue la prioridad del [§1](#1-propósito):** uno que bloquea a un repo sale antes que
     cualquier mejora general de su misma gravedad.
@@ -243,7 +256,7 @@ El reparto en tareas está en el [roadmap](roadmap.md); aquí, el orden y qué c
 | Versión | Qué | Se cierra cuando |
 |---|---|---|
 | `0.0` Diseño | DDD, roadmap y forma de trabajo | La persona da por bueno el DDD |
-| `0.1` Ver | `check`, `space`, `needs` y `ready`: cómo está la máquina y qué frena a cada repo, con los adaptadores `steamos` y `linux` | Cada repo tiene su carga medida y su freno señalado; nada cambia al mirar |
+| `0.1` Ver | `check`, `space`, `needs`, `measure` y `ready`: cómo está la máquina y qué frena a cada repo, con los adaptadores `steamos` y `linux` | Cada repo con carga pesada la tiene medida y con su freno, y de los demás se dice por qué no; nada cambia al mirar |
 | `0.2` Liberar | `plan`, `apply`, `undo`, permisos y cuaderno de root; recuperar disco, `/tmp` y memoria de procesos parados | Los intentos de saltarse las invariantes 2 a 7 fallan; GVTerm puede retirar su limpieza |
 | `0.3` Optimizar | Ensayos y perfiles por tipo de carga: IA, compilación, render | Cada ajuste que se queda mejora la carga de un repo, con su medida |
 | `0.4` Preparar | Instalar lo que piden los repos y reponerlo tras actualizar SteamOS | Un repo se prepara desde cero; probado con una actualización real |
@@ -280,3 +293,13 @@ Respuestas de la persona del 2026-12-28 ([`docs/questions.md`](questions.md)).
   → PR → `main`.
 - **D-12 (persona, 2026-12-28):** lo prioritario es optimizar la máquina para que sea lo más útil posible a los repos
   Galivelop. Ordena los hallazgos, las versiones y qué se programa antes.
+
+Respuestas de la persona del 2026-12-29.
+
+- **D-13 (Q-12, Q-13):** la medida de una carga la hace `gvsh measure`, que lanza la orden del propio repo con turno de
+  `gvrun` y con confirmación cada vez. No se leen las medidas que guardan los repos.
+- **D-14 (Q-14):** las primeras medidas en la Deck las lanza la sesión, una a una y con la máquina libre, con la lista
+  aprobada antes por la persona.
+- **D-15 (Q-15):** un repo sin tarea pesada sale en el catálogo como «sin carga pesada», con su motivo, y cuenta como
+  cerrado para la `0.1`.
+- **D-16 (Q-11):** preguntar a podman cuánto guarda es una excepción aceptada a la invariante 1.

@@ -95,35 +95,45 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-11
 - Refs: SH-8
-- Status: open
+- Status: answered
 - Asked: 2026-12-29
 - Question: `gvsh space` pregunta a podman cuánto guarda, y podman, al responder, reescribe una marca y unos cierres suyos (invariante 1: diagnosticar no cambia nada). Solo se le pregunta si ya está en uso. 1: aceptarlo en el diseño como excepción; 2: no preguntarle nunca, y que su almacén salga solo por su tamaño.
 - Recommendation: 1: aceptarlo en el diseño como excepción
+- Answer: ok
+- Answered: 2026-12-29
 
 ## Q-12
 - Refs: SH-42
-- Status: open
+- Status: answered
 - Asked: 2026-12-29
 - Question: ¿Cómo consigue gvsh la medida de partida de una carga? 1: una orden nueva, `gvsh measure <repo>`, que lanza la carga con turno de gvrun y mide la máquina mientras corre; 2: leer lo que ya guardan los repos, que solo tienen unos pocos, cada uno con su formato, y va contra la regla de no leer sus archivos (DDD §4).
 - Recommendation: 1: orden nueva `gvsh measure <repo>`
+- Answer: ok
+- Answered: 2026-12-29
 
 ## Q-13
 - Refs: SH-42
-- Status: open
+- Status: answered
 - Asked: 2026-12-29
 - Question: Medir una carga ejecuta la orden de otro repo, que escribe ahí lo suyo (la carpeta `target`, una imagen de prueba). La invariante 14 dice que gvsh no modifica otros repos. 1: permitirlo, solo con la orden del propio repo, en su variante corta si la hay, y pidiendo confirmación cada vez; 2: medir en una copia aparte del repo, que ocupa más disco y obliga a compilar desde cero.
 - Recommendation: 1: permitirlo con confirmación cada vez
+- Answer: ok
+- Answered: 2026-12-29
 
 ## Q-14
 - Refs: SH-42
-- Status: open
+- Status: answered
 - Asked: 2026-12-29
 - Question: ¿Quién lanza las primeras medidas en la Deck, cuando la orden esté hecha? 1: la sesión, una a una y con la máquina libre, después de enseñarte la lista y que la apruebes; 2: tú, con las órdenes que te deje preparadas.
 - Recommendation: 1: la sesión, con la lista aprobada antes
+- Answer: ok
+- Answered: 2026-12-29
 
 ## Q-15
 - Refs: SH-42
-- Status: open
+- Status: answered
 - Asked: 2026-12-29
 - Question: La 0.1 se cierra cuando «cada repo tiene su carga medida», pero 8 de los 20 no tienen hoy ninguna tarea pesada (solo tests, o aún sin hacer). 1: el catálogo dice «sin carga pesada», con su motivo, y cuentan como cerrados; 2: medir también sus tests.
 - Recommendation: 1: «sin carga pesada» cuenta como cerrado
+- Answer: ok
+- Answered: 2026-12-29
