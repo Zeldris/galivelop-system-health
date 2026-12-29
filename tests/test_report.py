@@ -8,12 +8,14 @@ from importlib import resources
 
 from gvsh.check import render
 from gvsh.diagnosis import KIND, document, examine, load_rules
+from gvsh.names import utf8
 from gvsh.texts import SUPPORTED, Texts, load_catalog
 from tests.machines import (
     SimulatedHost,
     deck_host,
     each_adapter,
     failure,
+    gmod_inventory,
     linux_pc,
     meminfo,
     pc_host,
@@ -44,6 +46,7 @@ def bad_day():
         "system": units("dump@1.service", "dump@2.service", "a", "b", "c", "d", "e"),  # gw-allow-private: systemd units
         "user": units("mine.service"),
     }
+    host.tools["gmod inventory"] = gmod_inventory(repeated=[("small.gguf", 2, 5), ("large.gguf", 3, 4_000_000_000)])
     return files, host
 
 
@@ -106,6 +109,22 @@ class DocumentTest(ReportCase):
 
         self.on(*bad_day(), check)
 
+    def test_utf8(self):
+        for name, expected in (("a\u00f1\U0001f600", "a\u00f1\U0001f600"), ("\udcff\udc80", "\\xff\\x80"),
+                               ("\ud800\udc7f\udd00\udfff", "\ufffd" * 4)):
+            with self.subTest(name=ascii(name)):
+                self.assertEqual(utf8(name), expected)
+
+    def test_a_surrogate_that_is_no_byte(self):
+        host = pc_host()
+        host.tools["gmod inventory"] = gmod_inventory([("\ud800", "complete", 1, "/m")], [("\ud800", 2, 5)])
+
+        def check(report):
+            json.dumps(document(report), ensure_ascii=False).encode("utf-8")
+            render(report, Texts("en")).encode("utf-8")
+
+        self.on(linux_pc(), host, check)
+
 
 class TextTest(ReportCase):
     def test_every_rule_has_its_text(self):
@@ -135,6 +154,9 @@ class TextTest(ReportCase):
             self.assertIn((
                 "AVISO: unidades de systemd fallidas en el sistema: 7. "
                 "Son dump@ (2), a (1), b (1), c (1), d (1), y 1 más."), lines)
+            self.assertIn((
+                "NOTA: hay archivos de modelos de IA repetidos, con el mismo nombre y tamaño: "
+                "las copias de más ocupan 4,0 GB. Son large.gguf (3), small.gguf (2)."), lines)
             self.assertEqual(lines[-2:], [
                 "Sin límite conocido, no se sabe si están bien: amdgpu edge (50,0 °C)",
                 "En solo lectura, no se juzga si están llenos: /",
@@ -152,6 +174,20 @@ class TextTest(ReportCase):
             ])
 
         self.on(linux_pc(), pc_host(), check)
+
+    def test_the_other_tools_are_not_here(self):
+        host = pc_host()
+        host.tools = {}
+        self.says(linux_pc(), host, "es", [
+            "Nada que señalar en lo que se pudo mirar.",
+            "",
+            "No se pudo mirar:",
+            "  turnos de GPU y CPU: gvrun status --json (no existe)",
+            "  hardware para modelos: gmod detect --json (no existe)",
+            "  modelos de IA: gmod inventory --json (no existe)",
+            "Sin límite conocido, no se sabe si están bien: nct6775 temp1 (33,0 °C)",
+            "No aplica a esta máquina: intercambio, batería",
+        ])
 
     def says(self, files, host, language, expected):
         self.on(files, host, lambda report: self.assertEqual(
@@ -229,6 +265,16 @@ class TextTest(ReportCase):
 
         self.on(linux_pc(), host, check)
 
+    def test_the_largest_repeated_models_are_named_first(self):
+        host = pc_host()
+        small = [(f"{name}.gguf", 3, 5) for name in "abcde"]
+        host.tools["gmod inventory"] = gmod_inventory(repeated=[*small, ("large.gguf", 2, 40_000_000_000)])
+
+        def check(report):
+            self.assertIn("large.gguf (2), a.gguf (3)", render(report, Texts("en")))
+
+        self.on(linux_pc(), host, check)
+
     def test_what_could_not_be_read_is_said(self):
         def check(report):
             lines = render(report, Texts("en")).splitlines()
@@ -241,8 +287,9 @@ class TextTest(ReportCase):
 
 class ReadOnlyTest(unittest.TestCase):
     def test_examining_changes_nothing(self):
-        """Invariant 1: the tree is the same after, and only commands that list were run."""
+        """Invariant 1: the tree is the same after, and only commands that read were run."""
         host = deck_host()
+        reads = {"gvrun status --json", "gmod detect --json", "gmod inventory --json"}
 
         def check(platform):
             root = platform._root
@@ -251,7 +298,7 @@ class ReadOnlyTest(unittest.TestCase):
             self.assertEqual({p: s.st_mtime_ns for p, s in before.items()},
                              {p: p.lstat().st_mtime_ns for p in root.rglob("*")})
             for asked in host.asked:
-                self.assertTrue(asked.startswith("/") or "list-units" in asked, asked)
+                self.assertTrue(asked.startswith("/") or "list-units" in asked or asked in reads, asked)
 
         each_adapter(self, steam_deck(), check, host=host)
 

@@ -4,7 +4,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TypeVar
 
@@ -326,6 +326,10 @@ class Linux:
     def text(self, path: str) -> str:
         """A small text file; raises ReadError, also when it is too big or not a regular file (FAILED)."""
         return self._access(path, self._host.text).decode("utf-8", "surrogateescape")
+
+    def output(self, command: Sequence[str], seconds: int) -> str:
+        """What a command prints, which must be one that only reads; raises ReadError, MISSING if it is not here."""
+        return self._ask(" ".join(command), lambda: self._host.run(*command, seconds=seconds))
 
     def unmounted_cards(self) -> Listing[str]:
         """The microSD slots without a mounted card, in it or not; raises ReadError."""

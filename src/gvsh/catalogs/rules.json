@@ -9,6 +9,7 @@
     {"id": "swap", "probe": "swap", "metric": "swap-used", "warning": 80},
     {"id": "temperature", "probe": "temperature", "metric": "margin-to-limit", "warning": 5, "critical": 0},
     {"id": "battery-health", "probe": "battery", "metric": "battery-health", "info": 80, "warning": 60},
-    {"id": "failed-units", "probe": "services", "metric": "failed-units", "warning": 1}
+    {"id": "failed-units", "probe": "services", "metric": "failed-units", "warning": 1},
+    {"id": "repeated-models", "probe": "models", "metric": "repeated-models", "info": 1000000000}
   ]
 }

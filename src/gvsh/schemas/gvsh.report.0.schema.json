@@ -31,7 +31,7 @@
         "unit": {"$ref": "#/$defs/unit"},
         "available": {"$comment": "Bytes left, when it is about room.", "type": ["integer", "null"], "minimum": 0},
         "groups": {
-          "$comment": "What a count is made of, largest first.",
+          "$comment": "What a count is made of, the ones to name first.",
           "type": "array",
           "items": {
             "type": "object",

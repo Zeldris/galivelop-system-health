@@ -118,9 +118,15 @@ class Host:
 
     def run(self, *command: str, seconds: int = COMMAND_SECONDS) -> str:
         """The output of a command that changes nothing; failing or taking too long is an OSError too."""
-        # In a session of its own, so that its own children can be killed with it.
+        # In a session of its own, so that its own children can be killed with it. A tool written in Python would leave
+        # its compiled files next to its code, and some run from their own repository.
         with subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         ) as process:
             try:
                 output, _ = process.communicate(timeout=seconds)

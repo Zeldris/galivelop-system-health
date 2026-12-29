@@ -39,15 +39,17 @@ class SimulatedHost(Host):
 
     `spaces` maps a target to its blocks of 4 KiB (total, free, available) and its inodes (total, available); a
     target that is not there does not exist, and one in `read_only` cannot be written. `failed` maps "system" and
-    "user" to the output of systemctl, and `podman` is that of its `system df`.
+    "user" to the output of systemctl, and `podman` is that of its `system df`. `tools` maps the first two words of a
+    command of another Galivelop tool, such as "gmod detect", to its output; one that is not there is not installed.
     """
 
-    def __init__(self, spaces=None, quota=None, failed=None, read_only=(), podman=None) -> None:
+    def __init__(self, spaces=None, quota=None, failed=None, read_only=(), podman=None, tools=None) -> None:
         self.spaces = spaces or {}
         self.answer = quota
         self.failed = failed or {}
         self.read_only = read_only
         self.podman = podman or failure(errno.ENOENT)
+        self.tools = tools or {}
         self.asked: list[str] = []
 
     def space(self, target):
@@ -77,6 +79,8 @@ class SimulatedHost(Host):
         self.asked.append(" ".join(command))
         if command[0] == "podman":
             return self._given(self.podman)
+        if command[0] in ("gvrun", "gmod"):
+            return self._given(self.tools.get(" ".join(command[:2]), failure(errno.ENOENT)))
         manager = "user" if "--user" in command else "system"
         return self._given(self.failed.get(manager, failure(errno.ENOENT)))
 
@@ -187,6 +191,86 @@ def steam_deck() -> dict[str, str | None]:
     }
 
 
+def gvrun_status(gpu=None, waits=(), cpu=(None, None), loaded=(), warnings=()) -> str:
+    """The output of `gvrun status`: the application that has the gpu, those that wait for it, the one in each slot
+    of the cpu, the models in Ollama and the codes of the warnings."""
+
+    def wait(app):
+        return {"app": app, "pid": 9, "resource": "gpu", "entry": None, "since": None}
+
+    def slot(number, app):
+        return {"slot": number, "busy": app is not None, "holder": app and {"app": app, "pid": 8}}
+
+    return json.dumps({
+        "schema": "gvrun.status/0",
+        "resources": {
+            "gpu": {
+                "busy": gpu is not None,
+                "holder": {"app": gpu, "pid": 7} if gpu else {},
+                "capacity": 1,
+                "waits": [wait(app) for app in waits],
+            },
+            "cpu": {"capacity": len(cpu), "slots": [slot(*pair) for pair in enumerate(cpu)], "waits": []},
+        },
+        "quotas": {},
+        "apps": [],
+        "ollama": {"url": "http://localhost:11434", "reachable": bool(loaded), "loaded": list(loaded)},
+        "warnings": [{"code": code, "params": {"path": "/state/resources.json"}} for code in warnings],
+    })
+
+
+def gmod_detect(**changes) -> str:
+    """The output of `gmod detect` for a machine with a GPU inside the processor."""
+    return json.dumps({
+        "schema": "gmod.machine/0",
+        "cpu": {"model": "Example APU", "cores": 4, "threads": 8},
+        "ramMiB": 14000,
+        "gpus": [
+            {"name": "Example GPU", "vendor": "AMD", "integrated": True, "vramMiB": None, "sharedMemory": True}
+        ],
+        "computeApis": ["vulkan", "cpu"],
+        "os": "linux",
+        **changes,
+    })
+
+
+def gmod_inventory(stored=(), repeated=(), problems=()) -> str:
+    """The output of `gmod inventory` for these (id, state, bytes, folder), (name, copies, reclaimable bytes) and
+    folders that it could not read."""
+    return json.dumps({
+        "schema": "gmod.inventory/0",
+        "variants": [
+            {
+                "id": name,
+                "locations": [{"store": "example", "path": folder, "state": state, "bytes": size, "missing": []}],
+                "fit": {"verdict": "fits"},
+            }
+            for name, state, size, folder in stored
+        ],
+        "unknown": [],
+        "problems": [
+            {"store": "example", "code": "inventory.unreadable", "path": path, "reason": "x"} for path in problems
+        ],
+        "duplicates": [
+            {
+                "name": name,
+                "bytes": size,
+                "sha256": None,
+                "copies": [{"store": "example", "path": f"/{number}/{name}"} for number in range(copies)],
+                "reclaimableBytes": size,
+            }
+            for name, copies, size in repeated
+        ],
+        "disks": [],
+        "want": [],
+    })
+
+
+def quiet_tools() -> dict[str, str]:
+    """gvrun and gmod installed, with every turn free and no models."""
+    return {"gvrun status": gvrun_status(), "gmod detect": gmod_detect(), "gmod inventory": gmod_inventory()}
+
+
 def deck_host() -> SimulatedHost:
     """The Deck's answers: `/` read-only on btrfs, without inodes; a quota in /tmp smaller than its size; one failed
     unit; a podman in use that lists nothing."""
@@ -201,6 +285,7 @@ def deck_host() -> SimulatedHost:
         failed={"system": units("example.service"), "user": units()},
         read_only=("/",),
         podman="[]",
+        tools=quiet_tools(),
     )
 
 
@@ -230,4 +315,5 @@ def linux_pc() -> dict[str, str | None]:
 def pc_host() -> SimulatedHost:
     """The desktop's answers: /tmp is a directory of `/`, without quota, and nothing failed."""
     root = (90000, 80000, 75000, 5000, 4000)
-    return SimulatedHost({"/": root, "/tmp": root}, None, {"system": units(), "user": units()})
+    failed = {"system": units(), "user": units()}
+    return SimulatedHost({"/": root, "/tmp": root}, None, failed, tools=quiet_tools())
