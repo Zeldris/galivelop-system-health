@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/sh-42-cargas`, que sale de `version/0.1.0` y vuelve a ella por PR |
-| **Fase / tarea** | `0.1` «Ver»: SH-42 (cargas) en curso; diseño cerrado (D-13 a D-16 del DDD), falta el código. Presupuesto de compactaciones: 1. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
+| **Fase / tarea** | `0.1` «Ver»: SH-42 (cargas) en curso; diseño cerrado (D-13 a D-16 del DDD) y las órdenes de cada carga en `docs/records/cargas-2026-12-29.md`; del código está el trozo de Plataforma, revisado y unido. Presupuesto de compactaciones: 1. Esperan su Entrega las Peticiones `P-e2yk10` al workflow (gancho de firmas) y `P-77zc2c` a `galivelop-artifacts` (alta de `gvsh`) |
 | **Último punto estable** | `version/0.1.0` con SH-20 fusionada (PR #11) y su CI en verde |
-| **Siguiente paso** | Programar SH-42 en tres trozos, cada uno con su revisión: 1) Plataforma: presión del kernel y uso de la GPU; 2) `gvsh.workloads`: catálogo, medida, freno y guardado; 3) orden `gvsh measure`, su página, sus textos y `gvsh.measure/0`. Después, enseñar a la persona la lista de medidas para que la apruebe (D-14) y lanzarlas una a una |
+| **Siguiente paso** | Seguir SH-42, cada trozo con su revisión: 1) Plataforma, hecho; 2a) `gvsh.workloads`: catálogo de cargas, tipos y freno, sin ejecutar nada; 2b) lanzar con turno, muestrear y guardar; 3) orden `gvsh measure`, su página, sus textos y `gvsh.measure/0`. Después, enseñar a la persona la lista de medidas para que la apruebe (D-14) y lanzarlas una a una |
 | **Check** | `python3 .claude/gw/scripts/config.py validate`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`, `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .`: verde |
 
 ## Para la próxima publicación
