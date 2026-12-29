@@ -24,7 +24,7 @@ Sin código y sin publicar.
 
 | Id | Tarea | Estado |
 |---|---|---|
-| SH-4 | Esqueleto: paquete `gvsh`, tests, CI con las versiones de Python que se admiten, textos es/en | en curso |
+| SH-4 | Esqueleto: paquete `gvsh`, tests, CI con las versiones de Python que se admiten, textos es/en | hecho (2026-12-29) |
 | SH-5 | Plataforma: capacidades y adaptadores `steamos` y `linux`, con `/proc` y `/sys` simulados | pendiente |
 | SH-6 | Sondas y lecturas: disco, `/tmp`, memoria, intercambio, temperatura, batería, servicios, versión del sistema | pendiente |
 | SH-7 | Reglas, hallazgos y `gvsh check`, con `gvsh.report/0` | pendiente |
