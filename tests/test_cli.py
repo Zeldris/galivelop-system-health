@@ -312,14 +312,14 @@ class InterruptTest(unittest.TestCase):
 
 
 class SmokeTest(unittest.TestCase):
-    def run_process(self, *argv, **environ):
+    def run_process(self, *argv, seconds=60, **environ):
         return subprocess.run(
             [sys.executable, "-B", "-m", "gvsh", *argv],
             env={"PYTHONPATH": str(SRC), **environ},
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=60,
+            timeout=seconds,
         )
 
     def test_python_dash_m(self):
@@ -339,7 +339,8 @@ class SmokeTest(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("CI"), "it walks every disk: half a minute on a full machine")
     def test_space_on_the_real_machine(self):
         environ = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
-        done = self.run_process("space", "--json", PYTHONIOENCODING="ascii", **environ)
+        # How long it takes is up to the disks: over 60 s once on a CI runner (cb5ffdf, 3.10, 2026-12-29).
+        done = self.run_process("space", "--json", seconds=180, PYTHONIOENCODING="ascii", **environ)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         document = json.loads(done.stdout)
         self.assertEqual(document["kind"], "gvsh.space/0")
