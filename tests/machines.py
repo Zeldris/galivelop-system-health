@@ -162,6 +162,14 @@ def meminfo(total: int, available: int, swap_total: int, swap_free: int) -> str:
     return "".join(f"{key + ':':<16}{value:>8} kB\n" for key, value in values.items()) + "HugePages_Total:       0\n"
 
 
+def pressure(some: int, full: int | None = None) -> str:
+    """A file of /proc/pressure with these totals."""
+    totals = [("some", some), ("full", full)]
+    return "".join(
+        f"{kind} avg10=1.50 avg60=0.70 avg300=0.20 total={total}\n" for kind, total in totals if total is not None
+    )
+
+
 def steam_deck() -> dict[str, str | None]:
     """A Steam Deck: own battery and a controller's, several chips, zram swap, autofs, a bind mount and an SD card."""
     supplies = "sys/class/power_supply"
@@ -173,6 +181,12 @@ def steam_deck() -> dict[str, str | None]:
         ),
         "proc/sys/kernel/osrelease": "6.0.0-valve1-neptune\n",
         "proc/meminfo": meminfo(15000000, 9000000, 7500000, 7000000),
+        "proc/pressure/cpu": pressure(9000000, 0),
+        "proc/pressure/io": pressure(4000000, 3000000),
+        "proc/pressure/memory": pressure(200000, 100000),
+        "sys/class/drm/card0/device/gpu_busy_percent": "37\n",
+        "sys/class/drm/card0-eDP-1/status": "connected\n",
+        "sys/class/drm/renderD128": None,
         "proc/self/mountinfo": (
             "25 1 259:5 / / ro,relatime shared:1 - btrfs /dev/nvme0n1p5 rw,subvol=/\n"
             "40 25 259:8 / /home rw,relatime shared:2 - ext4 /dev/nvme0n1p8 rw\n"
@@ -331,6 +345,11 @@ def linux_pc() -> dict[str, str | None]:
         "usr/lib/os-release": '# A rolling distribution\n\nNAME="Example Linux"\nID=example\n',
         "proc/sys/kernel/osrelease": "6.1.0-example\n",
         "proc/meminfo": meminfo(32000000, 24000000, 0, 0),
+        "proc/pressure/cpu": pressure(5000),
+        "proc/pressure/io": pressure(700, 600),
+        "proc/pressure/memory": pressure(0, 0),
+        # A GPU whose driver does not say how busy it is.
+        "sys/class/drm/card0/device/vendor": "0x0000\n",
         "proc/self/mountinfo": "20 1 8:2 / / rw,relatime - ext4 /dev/sda2 rw\n",
         f"{hwmon}/hwmon0/name": "nct6775\n",
         f"{hwmon}/hwmon0/temp1_input": "33000\n",

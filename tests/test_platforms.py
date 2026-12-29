@@ -21,10 +21,12 @@ from gvsh.platforms import (
     Capability,
     ContainerUsage,
     FailedUnits,
+    GraphicsUse,
     Kernel,
     Layer,
     Mount,
     Place,
+    Pressure,
     Quota,
     ReadError,
     Reason,
@@ -48,6 +50,7 @@ from tests.machines import (
     pc_host,
     podman_ps,
     podman_usage,
+    pressure,
     steam_deck,
     tcp,
     units,
@@ -57,6 +60,8 @@ YES, NO, UNKNOWN = Answer.YES, Answer.NO, Answer.UNKNOWN
 HWMON = "sys/class/hwmon"
 SUPPLIES = "sys/class/power_supply"
 HOSTS = "sys/class/mmc_host"
+PRESSURE = "proc/pressure"
+DRM = "sys/class/drm"
 NOT_ROOT = unittest.skipIf(os.geteuid() == 0, "root reads files without permission")
 
 
@@ -198,6 +203,133 @@ class MemoryTest(MachineCase):
         root = build(self, linux_pc())
         self.locked(root, "proc/meminfo")
         self.assertFails(detect(root, ENVIRON).memory, "/proc/meminfo", Reason.DENIED)
+
+
+def stall(resource, some, full=None):
+    return Pressure(resource, some, full, f"/{PRESSURE}/{resource}")
+
+
+class PressureTest(MachineCase):
+    def pressure(self, files, items, failures=()):
+        def check(platform):
+            listing = platform.pressure()
+            self.assertEqual(listing.items, items)
+            self.assertEqual(problems(listing), list(failures))
+
+        self.on(files, check)
+
+    def test_both_machines(self):
+        self.pressure(steam_deck(), (
+            stall("cpu", 9000000, 0), stall("io", 4000000, 3000000), stall("memory", 200000, 100000),
+        ))
+        self.pressure(linux_pc(), (stall("cpu", 5000), stall("io", 700, 600), stall("memory", 0, 0)))
+
+    def test_kernel_without_psi(self):
+        self.pressure({"proc": None}, ())
+
+    def test_no_proc_is_not_a_kernel_without_psi(self):
+        missing = [(f"/{PRESSURE}/{name}", Reason.MISSING) for name in ("cpu", "io", "memory")]
+        self.pressure({}, (), missing)
+
+    def test_psi_off(self):
+        with mock.patch.object(Path, "read_bytes", side_effect=failure(errno.EOPNOTSUPP)):
+            self.pressure({f"{PRESSURE}/{name}": "" for name in ("cpu", "io", "memory")}, ())
+
+    def test_read_that_fails_otherwise(self):
+        failed = [(f"/{PRESSURE}/{name}", Reason.FAILED) for name in ("cpu", "io", "memory")]
+        with mock.patch.object(Path, "read_bytes", side_effect=failure(errno.EIO)):
+            self.pressure({f"{PRESSURE}/{name}": "" for name in ("cpu", "io", "memory")}, (), failed)
+
+    def test_one_missing_file_does_not_hide_the_rest(self):
+        files = {f"{PRESSURE}/cpu": pressure(1), f"{PRESSURE}/memory": pressure(2)}
+        self.pressure(files, (stall("cpu", 1), stall("memory", 2)), [(f"/{PRESSURE}/io", Reason.MISSING)])
+
+    def test_largest_counter(self):
+        files = {f"{PRESSURE}/{name}": pressure(2**64 - 1) for name in ("cpu", "io", "memory")}
+        self.pressure(files, tuple(stall(name, 2**64 - 1) for name in ("cpu", "io", "memory")))
+
+    def test_not_understood(self):
+        good = pressure(10, 5)
+        cases = {
+            "empty": "",
+            "cut in the middle of a line": good[:20],
+            "cut in the last number": pressure(10, 12345)[:-3],
+            "not a number": good.replace("total=10", "total=x"),
+            "negative": good.replace("total=10", "total=-10"),
+            "too large for the counter": good.replace("total=10", f"total={2**64}"),
+            "endless number": good.replace("total=10", "total=" + "9" * 5000),
+            "no some line": pressure(10, 5).split("\n", 1)[1],
+            "repeated line": pressure(10) * 2,
+            "another line": good + "other\n",
+        }
+        for label, content in cases.items():
+            with self.subTest(label):
+                files = {f"{PRESSURE}/{name}": pressure(1) for name in ("io", "memory")}
+                files[f"{PRESSURE}/cpu"] = content
+                self.pressure(
+                    files, (stall("io", 1), stall("memory", 1)), [(f"/{PRESSURE}/cpu", Reason.MALFORMED)]
+                )
+
+    @NOT_ROOT
+    def test_denied(self):
+        root = build(self, linux_pc())
+        self.locked(root, f"{PRESSURE}/io")
+        listing = detect(root, ENVIRON).pressure()
+        self.assertEqual([item.resource for item in listing.items], ["cpu", "memory"])
+        self.assertEqual(problems(listing), [(f"/{PRESSURE}/io", Reason.DENIED)])
+
+
+def busy(card, percent):
+    return GraphicsUse(card, percent, f"/{DRM}/{card}/device/gpu_busy_percent")
+
+
+def gpu(card, content):
+    return {f"{DRM}/{card}/device/gpu_busy_percent": content}
+
+
+class GraphicsUseTest(MachineCase):
+    def graphics(self, files, items, failures=()):
+        def check(platform):
+            listing = platform.graphics_use()
+            self.assertEqual(listing.items, items)
+            self.assertEqual(problems(listing), list(failures))
+
+        self.on(files, check)
+
+    def test_both_machines(self):
+        self.graphics(steam_deck(), (busy("card0", 37),))
+        self.graphics(linux_pc(), ())
+
+    def test_no_gpu(self):
+        self.graphics({"sys/class": None}, ())
+        self.graphics({DRM: None}, ())
+
+    def test_no_sys_is_not_no_gpu(self):
+        self.graphics({}, (), [("/sys/class", Reason.MISSING)])
+
+    def test_several_in_natural_order_without_connectors(self):
+        files = {**gpu("card10", "100\n"), **gpu("card2", "0\n"), **gpu("card0-DP-1", "50\n")}
+        files[f"{DRM}/card1/device"] = None
+        self.graphics(files, (busy("card2", 0), busy("card10", 100)))
+
+    def test_not_a_percentage(self):
+        for content in ("-1\n", "101\n", "99999999999999999999\n", "busy\n", ""):
+            with self.subTest(content=content):
+                files = {**gpu("card0", content), **gpu("card1", "5\n")}
+                source = f"/{DRM}/card0/device/gpu_busy_percent"
+                self.graphics(files, (busy("card1", 5),), [(source, Reason.MALFORMED)])
+
+    def test_suspended(self):
+        with mock.patch.object(Path, "read_bytes", side_effect=failure(errno.EBUSY)):
+            self.graphics(gpu("card0", ""), (), [(f"/{DRM}/card0/device/gpu_busy_percent", Reason.FAILED)])
+
+    @NOT_ROOT
+    def test_denied(self):
+        root = build(self, steam_deck())
+        self.locked(root, f"{DRM}/card0/device/gpu_busy_percent")
+        listing = detect(root, ENVIRON).graphics_use()
+        self.assertEqual(listing.items, ())
+        self.assertEqual(problems(listing), [(f"/{DRM}/card0/device/gpu_busy_percent", Reason.DENIED)])
 
 
 class MountTest(MachineCase):
@@ -1277,6 +1409,8 @@ class InterfaceTest(MachineCase):
             platform.system()
             platform.kernel()
             platform.memory()
+            platform.pressure()
+            platform.graphics_use()
             platform.disks()
             platform.temporary()
             platform.temporary_quota()
@@ -1300,6 +1434,8 @@ class InterfaceTest(MachineCase):
         self.assertTrue(platform.system().name)
         self.assertTrue(platform.kernel().release)
         self.assertGreater(platform.memory().total, 0)
+        self.assertEqual(platform.pressure().problems, ())
+        platform.graphics_use()
         self.assertIn("/", [mount.target for mount in platform.mounts()])
         self.assertEqual(platform.disks().items[0].target, "/")
         self.assertGreater(platform.temporary().total, 0)

@@ -104,6 +104,29 @@ class Memory:
 
 
 @dataclass(frozen=True)
+class Pressure:
+    """How long tasks have stalled waiting for "cpu", "io" or "memory", in microseconds since the boot.
+
+    `some` is the time in which at least one task waited; `full`, all of them at once, None where the kernel does
+    not give it.
+    """
+
+    resource: str
+    some: int
+    full: int | None
+    source: str
+
+
+@dataclass(frozen=True)
+class GraphicsUse:
+    """How busy one GPU is now; `card` is the kernel's name for it, such as "card0"."""
+
+    card: str
+    percent: int
+    source: str
+
+
+@dataclass(frozen=True)
 class Mount:
     """A mounted filesystem. `subtree` is the directory of the filesystem that is mounted at `target`."""
 
@@ -239,6 +262,12 @@ class Platform(Protocol):
 
     def memory(self) -> Memory:
         """Memory and swap; raises ReadError."""
+
+    def pressure(self) -> Listing[Pressure]:
+        """The stall totals by resource, cumulative: subtract two calls. Empty on a kernel that does not count them."""
+
+    def graphics_use(self) -> Listing[GraphicsUse]:
+        """The percentage of each GPU whose driver gives it; one that does not is absent, not idle."""
 
     def mounts(self) -> tuple[Mount, ...]:
         """The visible mounts, in the kernel's order: none that another one covers. Raises ReadError."""
