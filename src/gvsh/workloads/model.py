@@ -68,10 +68,12 @@ class Workload(NamedTuple):
 
 
 class Room(NamedTuple):
-    """Of a filesystem, in bytes: its size, what was free at the start and the least that was free."""
+    """Of a filesystem, in bytes: its size, what was free at the start, None if it could not be read then, and the
+    least that was free.
+    """
 
     total: int
-    start_free: int
+    start_free: int | None
     least_free: int
 
 

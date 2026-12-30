@@ -3,7 +3,7 @@
 First what ran out, in this order: a missing program, memory, `/tmp`, disk and temperature. Then the share of the
 run that was stalled or used, the furthest over its own threshold first. Free room is judged as under its threshold
 and the margin to a limit as within it; a share, as reaching it. A filesystem is only blamed if its free room went
-down during the run.
+down during the run; if what it had at the start is not known, it is not judged.
 """
 
 import json
@@ -101,8 +101,12 @@ def _filled(
     if room is None:
         return Unjudged(bottleneck, Figure.FREE, subject)
     found = _free(bottleneck, room.total, room.least_free, threshold, subject)
-    if isinstance(found, Brake) and room.least_free >= room.start_free:
-        return None
+    if isinstance(found, Brake):
+        # Without the start it cannot be told whether the run filled it.
+        if room.start_free is None:
+            return Unjudged(bottleneck, Figure.FREE, subject)
+        if room.least_free >= room.start_free:
+            return None
     return found
 
 
