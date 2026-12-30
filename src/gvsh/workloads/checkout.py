@@ -2,9 +2,10 @@
 
 import posixpath
 from enum import Enum
+from typing import NamedTuple
 
 from gvsh.clones import Origin, read_origin
-from gvsh.platforms import Folder, Platform, ReadError, Reason
+from gvsh.platforms import Platform, ReadError, Reason
 
 
 class Problem(str, Enum):
@@ -17,9 +18,20 @@ class Problem(str, Enum):
     SEVERAL = "several"
 
 
+class Checkout(NamedTuple):
+    """`folder` is its root and `origin` its address, without what can be a secret. `unread` is what beside it could
+    not be read or judged, and so could have fitted too.
+    """
+
+    folder: str
+    origin: str
+    unread: tuple[ReadError, ...] = ()
+
+
 class NotFound(Exception):
-    """`folders` are the given one, or those that fit if they are several. `other` is the repo that the given folder
-    is of, if it is known. `unread` is what could not be read, and so could have been the one.
+    """`folders` are the given one, the one that could not be judged, or those that fit if they are several. `other`
+    is the repo that the given folder is of, if it has an `origin`. `unread` is what could not be read or judged, and
+    so could have been the one.
     """
 
     def __init__(
@@ -36,110 +48,124 @@ class NotFound(Exception):
         self.unread = unread
 
 
-def find(platform: Platform, repo_name: str, here: str, folder: str | None = None) -> str:
-    """The root of the checkout of `repo_name`: `folder` if given; if not, the clone or worktree that `here` is in; if
-    not that one, the main clone beside it, or right in `here`. Raises NotFound.
+def find(platform: Platform, repo_name: str, here: str, folder: str | None = None) -> Checkout:
+    """The checkout of `repo_name`: `folder` if given; if not, the clone or worktree that `here` is in; if not that
+    one, the main clone beside it, or right in `here`. Raises NotFound.
 
-    `here` is an absolute path, and a relative `folder` starts from it. No folder is looked for further than that.
+    `here` is an absolute path, and a relative `folder` starts from it. No folder is looked for further than that,
+    nor beside a clone if it is not known whose it is.
     """
-    here = _real(platform, here)
     if folder is not None:
         return _given(platform, repo_name, _real(platform, posixpath.join(here, folder)))
-    unread: dict[str, ReadError] = {}
-    enclosing = _enclosing(platform, here, unread)
+    here = _real(platform, here)
+    enclosing = _enclosing(platform, here)
     base = here
     if enclosing:
         root, origin = enclosing
         if origin.name == repo_name:
-            return root
+            return Checkout(root, origin.url)
         base = origin.main or "/"
-    found: set[str] = set()
-    beside = posixpath.dirname(base)
-    for parent in {here, beside} if beside != base else {here}:
-        found.update(_clones(platform, repo_name, parent, unread))
+    found: dict[str, str] = {}
+    problems: dict[str, ReadError] = {}
+    for parent in {here, posixpath.dirname(base)} if base != "/" else {here}:
+        _clones(platform, repo_name, parent, found, problems)
+    unread = tuple(problems[source] for source in sorted(problems))
     if len(found) == 1:
-        return found.pop()
-    if found:
-        raise NotFound(Problem.SEVERAL, tuple(sorted(found)))
-    raise NotFound(Problem.NONE_FOUND, unread=tuple(unread[source] for source in sorted(unread)))
+        return Checkout(*found.popitem(), unread)
+    raise NotFound(Problem.SEVERAL if found else Problem.NONE_FOUND, tuple(sorted(found)), unread=unread)
 
 
 def _real(platform: Platform, path: str) -> str:
-    """The path without links; as it is if there is no directory there to resolve, which looking at it will say."""
+    """The path without links; as it is if there is nothing there. Raises NotFound."""
     try:
         place = platform.place(path)
-    except ReadError:
-        return path.rstrip("/") or "/"
-    return place.path if place.exists else path.rstrip("/") or "/"
+    except ReadError as error:
+        if error.reason is not Reason.MISSING:
+            raise _unreadable(path, error) from None
+    else:
+        if place.exists:
+            return place.path
+    return path.rstrip("/") or "/"
 
 
-def _given(platform: Platform, repo_name: str, path: str) -> str:
-    unread: dict[str, ReadError] = {}
-    folder = _look(platform, path, unread)
-    if folder is not None and _is_checkout(folder):
-        origin = read_origin(platform, path, folder)
-        _note(origin.error, unread)
-        if origin.name == repo_name:
-            return path
-        if not unread:
-            raise NotFound(Problem.OTHER_REPO, (path,), origin.name or None)
-    if unread:
-        raise NotFound(Problem.UNREADABLE, (path,), unread=tuple(unread.values()))
-    raise NotFound(Problem.NOT_A_CHECKOUT, (path,))
+def _given(platform: Platform, repo_name: str, path: str) -> Checkout:
+    origin = _known(platform, path)
+    if origin is None:
+        raise NotFound(Problem.NOT_A_CHECKOUT, (path,))
+    if origin.error:
+        raise _unreadable(path, origin.error)
+    if origin.name != repo_name:
+        raise NotFound(Problem.OTHER_REPO, (path,), origin.name or None)
+    return Checkout(path, origin.url)
 
 
-def _enclosing(platform: Platform, here: str, unread: dict[str, ReadError]) -> tuple[str, Origin] | None:
-    """The root of the clone or worktree that `here` is in. A submodule is part of the one around it."""
+def _enclosing(platform: Platform, here: str) -> tuple[str, Origin] | None:
+    """The root of the clone or worktree that `here` is in. A submodule is part of the one around it.
+
+    Raises NotFound at the first folder that cannot be judged: the one around it could be another.
+    """
     path = here
     while True:
-        folder = _look(platform, path, unread)
-        if folder is not None and _is_checkout(folder):
-            origin = read_origin(platform, path, folder)
-            _note(origin.error, unread)
-            if origin.name or not origin.submodule:
-                return path, origin
+        origin = _known(platform, path)
+        if origin and not origin.submodule:
+            if origin.error:
+                raise _unreadable(path, origin.error)
+            return path, origin
         if path == posixpath.dirname(path):
             return None
         path = posixpath.dirname(path)
 
 
-def _clones(platform: Platform, repo_name: str, parent: str, unread: dict[str, ReadError]) -> list[str]:
-    """The main clones of the repo right in `parent`."""
-    around = _look(platform, parent, unread)
-    if around is None:
-        return []
+def _clones(
+    platform: Platform, repo_name: str, parent: str, found: dict[str, str], unread: dict[str, ReadError]
+) -> None:
+    """Add to `found` the main clones of the repo right in `parent`, with their address."""
+    try:
+        around = platform.folder(parent)
+    except ReadError as error:
+        if error.reason is not Reason.MISSING:
+            unread[error.source] = error
+        return
     if around.unread:
-        _note(ReadError(parent, Reason.FAILED), unread)
-    found = []
+        unread[parent] = ReadError(parent, Reason.FAILED)
     for name in around.folders:
         path = posixpath.join(parent, name)
-        folder = _look(platform, path, unread)
-        if folder is None:
+        try:
+            origin = _origin(platform, path)
+        except ReadError as error:
+            unread[error.source] = error
             continue
-        if ".git" not in folder.folders:
-            if folder.unread:
-                _note(ReadError(path, Reason.FAILED), unread)
+        if origin is None or origin.worktree or origin.submodule:
             continue
-        origin = read_origin(platform, path, folder)
-        _note(origin.error, unread)
-        if origin.name == repo_name:
-            found.append(path)
-    return found
+        if origin.error:
+            unread[origin.error.source] = origin.error
+        elif origin.name == repo_name:
+            found[path] = origin.url
 
 
-def _look(platform: Platform, path: str, unread: dict[str, ReadError]) -> Folder | None:
+def _known(platform: Platform, path: str) -> Origin | None:
+    """As `_origin`, but raises NotFound."""
     try:
-        return platform.folder(path)
+        return _origin(platform, path)
     except ReadError as error:
-        _note(error, unread)
-        return None
+        raise _unreadable(path, error) from None
 
 
-def _note(error: ReadError | None, unread: dict[str, ReadError]) -> None:
-    """Keep what could not be read; what is not there is not one of those."""
-    if error is not None and error.reason is not Reason.MISSING:
-        unread[error.source] = error
+def _origin(platform: Platform, path: str) -> Origin | None:
+    """The origin of a clone, a worktree or a submodule, None if it is none of them. Raises ReadError."""
+    git = f"{path.rstrip('/')}/.git"
+    try:
+        folder = platform.folder(path)
+        if ".git" in folder.folders or ".git" in folder.files:
+            return read_origin(platform, path.rstrip("/"), folder)
+        # A folder does not tell its links, nor what could not be asked: only a `.git` that is missing is none.
+        platform.text(git)
+    except ReadError as error:
+        if error.reason is Reason.MISSING:
+            return None
+        raise
+    raise ReadError(git, Reason.FAILED)
 
 
-def _is_checkout(folder: Folder) -> bool:
-    return ".git" in folder.folders or ".git" in folder.files
+def _unreadable(path: str, error: ReadError) -> NotFound:
+    return NotFound(Problem.UNREADABLE, (path,), unread=(error,))
