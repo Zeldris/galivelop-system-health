@@ -1,4 +1,6 @@
-"""The heavy task of each repo, and what limits it. Nothing here runs or reads anything of the machine."""
+"""The heavy task of each repo, its measured runs and what limits it. Only `launch` runs anything, and it and the
+sampler are what read the machine.
+"""
 
 from gvsh.workloads.brakes import (
     Brake,
@@ -11,6 +13,8 @@ from gvsh.workloads.brakes import (
     parse_thresholds,
 )
 from gvsh.workloads.catalog import Catalog, Repo, load_catalog, parse_catalog
+from gvsh.workloads.history import History, Stored, default_path
+from gvsh.workloads.launch import NotMeasured, Obstacle, Outcome, fill, launch
 from gvsh.workloads.model import (
     Bottleneck,
     Caution,
@@ -24,6 +28,7 @@ from gvsh.workloads.model import (
     baseline,
 )
 from gvsh.workloads.record import from_data, to_data
+from gvsh.workloads.sampling import Sampler
 
 __all__ = [
     "Bottleneck",
@@ -33,18 +38,27 @@ __all__ = [
     "Config",
     "Figure",
     "Heat",
+    "History",
     "Judgement",
     "NoWorkload",
+    "NotMeasured",
+    "Obstacle",
+    "Outcome",
     "Repo",
     "Room",
     "Run",
+    "Sampler",
+    "Stored",
     "Thresholds",
     "Unjudged",
     "Unread",
     "Workload",
     "baseline",
+    "default_path",
+    "fill",
     "from_data",
     "judge",
+    "launch",
     "load_catalog",
     "load_thresholds",
     "parse_catalog",
