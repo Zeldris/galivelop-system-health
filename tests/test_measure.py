@@ -293,7 +293,8 @@ class AnswerTest(MeasureCase):
                    Input(OSError(5, "x")), Input(unreadable)]
         for answer in answers:
             for argv in ((), ("--json",)):
-                with self.subTest(answer=answer, argv=argv), self.launching() as launch:
+                launching = self.launching(side_effect=AssertionError("launched"))
+                with self.subTest(answer=answer, argv=argv), launching as launch:
                     code, out, err = self.measure(*argv, answer=answer)
                     self.assertEqual(code, 1)
                     self.assertIn("example was not measured: nothing is run without a yes", err)
@@ -421,7 +422,7 @@ class NotMeasuredTest(MeasureCase):
     def test_an_unreadable_history_stops_before_anything(self):
         self.history.mkdir(parents=True)
         for argv in ((), ("--json",)):
-            with self.subTest(argv=argv), self.launching() as launch:
+            with self.subTest(argv=argv), self.launching(side_effect=AssertionError("launched")) as launch:
                 code, out, err = self.measure(*argv)
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn("history of measures could not be read: ~/.local/state/gvsh/measures.jsonl (failed)", err)
