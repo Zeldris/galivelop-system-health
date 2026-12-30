@@ -147,7 +147,7 @@
   "measure.bottleneck.memory": "memory",
   "measure.bottleneck.disk": "disk",
   "measure.bottleneck.tmp": "temporary files (/tmp)",
-  "measure.bottleneck.gpu": "GPU usage",
+  "measure.bottleneck.gpu": "GPU",
   "measure.bottleneck.cpu": "processor (CPU)",
   "measure.bottleneck.temperature": "temperature",
   "measure.bottleneck.tool": "missing program",

@@ -6,7 +6,7 @@ import unittest
 from gvsh.texts import SUPPORTED, Texts, choose_language, load_catalog
 
 # Keys whose text is legitimately the same in two languages.
-SAME_IN_BOTH: set[str] = set()
+SAME_IN_BOTH = {"measure.bottleneck.gpu"}
 
 
 def placeholders(template: str) -> list[str]:
