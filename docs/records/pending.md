@@ -56,6 +56,10 @@
 - (2026-12-29) SH-20, leve: `gvsh needs` no cuenta lo que hay tras un enlace simbólico dentro de la carpeta de un sitio (`Folder` los deja fuera): un modelo enlazado y sin espacio libre sale `missing`/`room` aunque ya esté. Arreglo: que `Folder` declare los enlaces y se cuente su destino o se responda `unknown`.
 - (2026-12-29) Instalador del frente de `gvsh` (con SH-36): al instalar o actualizar un AppImage en `~/Desktop/galivelop-apps/`, escribir sus miniaturas freedesktop con el monograma en `~/.cache/thumbnails/{normal,large,x-large,xx-large}/<md5 de la URI file://>.png`, con `Thumb::URI`, `Thumb::MTime` y `Thumb::Size`, y quitarlas al desinstalar. Lo pide el Aviso `A-tcg67n`, que trae la referencia (`gvsd show A-tcg67n`).
 - (2026-12-30) SH-42, leve: `History.append` mira el último byte y escribe sin bloqueo entre medias. Dos medidas guardándose a la vez, una de ellas cortada, pueden dejar la otra pegada a ese trozo. Arreglo: `fcntl.flock` tras abrir. Muy raro: `gvsh` no mide con la máquina ocupada.
+- (2026-12-30) SH-42, leve: ningún test prueba el lanzador contra el `gvrun hold` real (opciones, 75, 125, 126, 127 y reenvío de señales); el de los tests es una imitación. Hacerlo en el CI con `true` y el estado en una carpeta temporal, cuando el CI pueda instalar `gvrun`.
+- (2026-12-30) SH-42, leve: una plaza ocupada sin nombre puede quedar tapada por otra con nombre que pasa de una capacidad rebajada: `Resource` no las distingue y `alone` puede salir verdadero.
+- (2026-12-30) SH-42, leve: si una carga con turno propio llama por dentro a `gvrun hold` (el anime lo hace para `ffmpeg` en `gvag/tandas.py`), al cortarla esa orden recibe el SIGINT dos veces.
+- (2026-12-30) `test_nothing_outlives_the_main_process` (`tests/test_areas.py`) falló una vez con «a process is still there» y pasó al repetirlo: parece depender de la carga de la máquina. Mirarlo si se repite.
 
 ## Decidido
 
