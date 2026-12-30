@@ -18,7 +18,7 @@ from gvsh.platforms import ReadError, Reason
 from gvsh.workloads import Config, NotMeasured, Obstacle, Repo, Workload, fill, launch
 from gvsh.workloads.launch import _family, _look_up, _signal
 from tests.machines import gvrun_status
-from tests.test_sampling import Machine, memory
+from tests.test_sampling import Machine, memory, stalls
 
 # Writes its arguments, runs what follows `--` and forwards to it the signals it gets, as `gvrun hold` does. With
 # GVRUN_ALONE it waits for a signal instead of running it.
@@ -168,7 +168,8 @@ class LaunchCase(unittest.TestCase):
     def machine(self, **answers):
         return Machine(home=str(self.home), **answers)
 
-    def launch(self, command, platform=None, values={}, limit=30.0, repo="example", graces=(0.5, 0.5), **fields):
+    def launch(self, command, platform=None, values={}, limit=30.0, repo="example", graces=(0.5, 0.5),
+               look_seconds=0.05, **fields):
         fields.setdefault("own_turn", () if "turn" in fields else ("gpu",))
         workload = Workload(command, values=tuple(values), **fields)
         return launch(
@@ -177,7 +178,7 @@ class LaunchCase(unittest.TestCase):
             self.folder,
             values,
             limit=limit,
-            look_seconds=0.05,
+            look_seconds=look_seconds,
             turns_seconds=0.05,
             interrupt_seconds=graces[0],
             grace_seconds=graces[1],
@@ -318,6 +319,36 @@ class RunTest(LaunchCase):
                 platform = Watched(home=str(self.home))
                 platform.during = during
                 self.assertIs(self.launch(script, platform, **turn).run.alone, alone)
+
+    def test_a_look_that_outlives_the_command_does_not_count(self):
+        case = self
+
+        class Late(Machine):
+            asked = 0
+
+            def output(self, *_):
+                self.asked += 1
+                # At the second look during the run, the first one has counted.
+                if self.asked < 5:
+                    return gvrun_status()
+                if self.asked == 5:
+                    (case.folder / "looked").touch()
+                    wait_until(lambda: not alive(case.started()[0]))
+                    # What waits for the command has yet to tell it.
+                    time.sleep(0.3)
+                return gvrun_status(gpu="other")
+
+        script = sh("echo $$ > pids; while [ ! -e looked ]; do sleep 0.02; done")
+        self.assertIs(self.launch(script, Late(home=str(self.home)), turn=("cpu",)).run.alone, True)
+
+    def test_the_machine_is_looked_at_before_during_and_after(self):
+        # The least is the third answer: only looks during the run get there.
+        answers = [memory(500), memory(400), memory(200), memory(400)]
+        run = self.launch(("sleep", "1"), self.machine(memory=answers)).run
+        self.assertEqual(run.memory_least, 200)
+        # Too short for a look: only the end can tell it.
+        run = self.launch(("true",), self.machine(pressure=[stalls(io=5), stalls(io=9)]), look_seconds=60).run
+        self.assertEqual(run.stalled, {"io": 4})
 
     def test_the_code_with_sigchld_ignored(self):
         self.handle(signal.SIGCHLD, signal.SIG_IGN)
