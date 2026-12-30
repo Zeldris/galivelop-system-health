@@ -90,8 +90,8 @@ def read_origin(platform: Platform, path: str, folder: Folder) -> Origin:
             submodule = True
         if settings.error:
             raise settings.error
-        # The config of the main one does not speak of its worktrees, and with `core.worktree` git does not heed `bare`.
-        is_bare = settings.is_bare and not settings.has_worktree and not worktree
+        # The config of the main one does not speak of its worktrees. With `core.worktree` too, git works in neither.
+        is_bare = settings.is_bare and not worktree
         name, shown = _address(settings.url, f"{git}/config") if settings.url else ("", "")
     except ReadError as error:
         return Origin("", main, error, worktree, submodule, is_bare=is_bare, guess=_guess(settings.url))
@@ -186,13 +186,18 @@ def _address(url: str, source: str) -> tuple[str, str]:
     # A `/`, `?` or `#` in a password leaves part of it in what comes after, and the `@` behind.
     is_odd = bool(re.search("@.*/", rest, re.DOTALL))
     if scheme:
-        is_odd = is_odd or not HOST.fullmatch(place) or (scheme != "file://" and "@" in path)
+        # A folder can be a `@<name>`, but not one that could be the host after a password that ends in `/`.
+        stray = "[^/]@|@[^/]*[.:@]"
+        is_odd = is_odd or not HOST.fullmatch(place) or (scheme != "file://" and bool(re.search(stray, path)))
     else:
         around = IP_V6.sub("", host)
-        # Without a `:` before the first `/` it is a path of the machine, where a `@` is like any other character.
-        stray = "@" if ":" in around else "@[^/]*:"
+        user, separator, _ = around.partition(":")
+        # Without a `:` before the first `/` it is a path of the machine, where a `@` is like any other character. So it
+        # is after `<user>@<host>:`, which has the user already apart.
+        stray = "@" if separator and "@" not in user else "@[^/]*:"
+        is_local = url.startswith(("/", "./", "../")) and "//" not in url
         # `<helper>::<address>` has another address inside.
-        is_odd = bool(rest) or "::" in around or "://" in url or bool(re.search(stray, path))
+        is_odd = bool(rest) or "::" in around or "://" in url or (not is_local and bool(re.search(stray, path)))
     server, colon, start = IP_V6.sub("", place).partition(":")
     route = path if scheme else (start if colon else server) + path
     name = route.rstrip("/").rpartition("/")[2].removesuffix(".git")

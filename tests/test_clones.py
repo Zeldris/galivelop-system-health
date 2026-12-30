@@ -121,6 +121,11 @@ class OriginTest(Reading):
             "git@[::1]:me/tool": "[::1]:me/tool",
             "[::1]:tool": "[::1]:tool",
             "../tool/": "../tool/",
+            "git@example.com:me/a@b/tool": "example.com:me/a@b/tool",
+            "git@[::1]:/srv/a@b/tool": "[::1]:/srv/a@b/tool",
+            "https://example.com/@me/tool": "https://example.com/@me/tool",
+            "/srv/a@b:c/tool": "/srv/a@b:c/tool",
+            "../a@b:c/tool": "../a@b:c/tool",
             "tool": "tool",
         }
         for url, expected in shown.items():
@@ -141,6 +146,10 @@ class OriginTest(Reading):
             "ext::ssh user:password@example.com me/tool",  # gw-allow-secret
             "odd_scheme://user:se/cret@example.com/me/tool",
             "https://tok/en#x@example.com/me/tool",
+            "https://tok/@example.com/me/tool",
+            "https://user:12/@example.com/me/tool",
+            "user:se/@example.com:me/tool",
+            "//user:se/cret@example.com:22/me/tool",
         ):
             with self.subTest(url=url):
                 self.configs((f'{ORIGIN}\turl = "{url}"\n',), ("", "", Reason.MALFORMED))
@@ -190,7 +199,7 @@ class BareTest(Reading):
             "bare": True, "bare = true": True, "BARE = Yes": True, 'bare = "on"': True, "bare = 1": True,
             "bare = false": False, "bare = no": False, "bare = off": False, "bare = 0": False, "bare =": False,
             "bare = true\n\tbare = false": False,
-            "bare = true\n\tworktree = ../../code": False,
+            "bare = true\n\tworktree = ../../code": True,
         }.items():
             with self.subTest(value=value):
                 self.bare({"at/.git/config": f"[core]\n\t{value}\n{CONFIG}"}, expected)
