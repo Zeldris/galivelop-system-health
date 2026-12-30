@@ -146,3 +146,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a. Aceptarla para 0.2, dentro de SH-14, y decir en el hilo que va para largo, para que el arreglo provisional de GVTerm siga adelante
 - Answer: a
 - Answered: 2026-12-30
+
+## Q-17
+- Refs: SH-42
+- Status: open
+- Asked: 2026-12-30
+- Question: Lista de las primeras medidas en la Deck (D-14), una a una y con la máquina libre, parando si quedan menos de 15 GB de disco: 1 Galivelop-workflow (su check), 2 galivelop-shared-dealer, 3 galivelop-terminal, 4 galivelop-marketplace, 5 galivelop-ade (compilar desde cero), 6 galivelop-voice-generator, 7 galivelop-music-generator (pisa la copia de trabajo de la muestra), 8 galivelop-anime-generator, 9 galivelop-video-generator con la pieza 2026-12-25/01-muestra-esquemas (cambia dos archivos versionados), 10 galivelop-image-generator con examples/order.json (vacía la cola entera; falta el proyecto). ¿Se aprueba?
+- Recommendation: sí a las 1 a 9; la 10, solo con la cola de imagen vacía y el proyecto que diga la persona; galivelop-worlds y galivelop-developer, cuando haya Ollama en marcha
