@@ -3,8 +3,10 @@
 A bind mount cannot be made here: the same files are written at each of the paths that would show them.
 """
 
+import tempfile
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 
 from gvsh.areas import Area, AreaClass, Owner, OwnerKind, survey
 from tests.machines import ENVIRON, SimulatedHost, each_adapter, linux_pc
@@ -24,7 +26,9 @@ class StrictHost(SimulatedHost):
         self.forbidden = forbidden
 
     def folder(self, path):
-        if any(str(path).endswith(place) or f"{place}/" in str(path) for place in self.forbidden):
+        # Without the folder of the simulated machine, whose own path can hold one of `forbidden` (/var/tmp).
+        inside = "/" + "/".join(Path(path).relative_to(tempfile.gettempdir()).parts[1:])
+        if any(inside == place or inside.startswith(f"{place}/") for place in self.forbidden):
             raise AssertionError(f"{path} was touched")
         return super().folder(path)
 
