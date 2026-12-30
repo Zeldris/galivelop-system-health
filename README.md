@@ -5,8 +5,9 @@ que sea lo más útil posible para los repos Galivelop: saber qué frena a cada 
 cargas e instalar lo que necesitan.
 
 > **Estado:** en desarrollo, versión `0.1`. El [DDD](docs/ddd.md) está aprobado y de `gvsh` están
-> estas órdenes, que no cambian nada: `check` dice cómo está la máquina, `space`, quién ocupa qué, `needs`, qué
-> le falta a la máquina para cada repo, y `measure`, lo ya medido de la carga de cada uno (todavía no lanza ninguna).
+> estas órdenes: `check` dice cómo está la máquina, `space`, quién ocupa qué, `needs`, qué le falta a la máquina
+> para cada repo, y `measure`, lo ya medido de la carga de cada uno. Ninguna cambia nada, salvo `measure <repo>`, que
+> lanza la carga de ese repo para medirla: enseña antes qué va a lanzar y solo lo hace con un sí.
 
 Desde el clon, con Python 3.10 o posterior y sin instalar nada:
 
@@ -17,9 +18,16 @@ PYTHONPATH=src python3 -m gvsh space          # quién ocupa qué en los discos;
 PYTHONPATH=src python3 -m gvsh needs          # qué le falta a la máquina; con un repo, todo lo que pide
 PYTHONPATH=src python3 -m gvsh needs --json   # lo mismo para programas, en gvsh.need/0
 PYTHONPATH=src python3 -m gvsh measure        # lo ya medido de las cargas; con --json, en gvsh.measure/0
+PYTHONPATH=src python3 -m gvsh measure <repo> # enseña su carga, pide un sí, la lanza y dice qué la frena
 PYTHONPATH=src python3 -m gvsh --help
 PYTHONPATH=src python3 -B -W error -m unittest discover -s tests -t .   # los tests
 ```
+
+`measure <repo>` mide el clon donde estás o el que haya al lado; con `--folder CARPETA`, ese. `--value NOMBRE=VALOR` da
+lo que pida su carga (si falta algo, lo dice), y `--limit MINUTOS`, lo que puede durar cada orden (60 si no se dice). La
+medida queda en `~/.local/state/gvsh/`. Con `--json`, lo que enseña y la pregunta van por la salida de errores. Sale con 0
+si se midió y acabó bien o si el repo no tiene carga pesada; con 1 si no se midió, falló o no se pudo guardar; con 2 si la
+orden está mal escrita, y con 130 si se interrumpe.
 
 El idioma es el de `--lang es|en`; si no, el de `GVSH_LANG`, y si no, el del sistema.
 

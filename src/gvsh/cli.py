@@ -11,19 +11,20 @@ import json
 import shlex
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 
-from gvsh import __version__, check, clock, measure_page, needs_page, space, workloads
+from gvsh import __version__, check, measure, needs_page, space, workloads
 from gvsh.areas import document as space_document, survey
 from gvsh.diagnosis import document as report_document, examine
 from gvsh.names import plain
 from gvsh.needs import document as need_document, load_catalog, survey_needs
-from gvsh.platforms import ReadError, Reason, detect
+from gvsh.platforms import detect
 from gvsh.texts import SUPPORTED, Texts, choose_language
 
 USAGE_ERROR = 2
 # What a shell gives to a command that Ctrl-C stops.
 INTERRUPTED = 130
+# Those of `measure` that say nothing without a repo.
+MEASURE_OPTIONS = ("value", "folder", "limit")
 
 
 class _UsageError(Exception):
@@ -88,9 +89,20 @@ def _build_parser(texts: Texts) -> tuple[_Parser, dict[str, _Parser]]:
     ):
         about = texts(f"cli.{name}_help")
         command = commands.add_parser(name, help=about, description=about, **settings)
-        if name == "needs":
+        if name in ("needs", "measure"):
             arguments = command.add_argument_group(texts("cli.arguments_heading"))
-            arguments.add_argument("repo", nargs="?", help=texts("cli.repo_help"))
+            help_key = "cli.repo_help" if name == "needs" else "cli.measure_repo_help"
+            arguments.add_argument("repo", nargs="?", help=texts(help_key))
+        if name == "measure":
+            options = command.add_argument_group(texts("cli.measure_options_heading"))
+            for option in MEASURE_OPTIONS:
+                options.add_argument(
+                    f"--{option}",
+                    action="append" if option == "value" else "store",
+                    metavar=texts(f"cli.{option}_metavar"),
+                    help=texts(f"cli.{option}_help"),
+                )
+                parser.option_problems[f"--{option}"] = "cli.needs_value"
         add_options(command, {"--json": json_help}, default=argparse.SUPPRESS)
     return parser, commands.choices
 
@@ -128,30 +140,15 @@ def _run(command: str, texts: Texts, as_json: bool, repo: str | None = None) -> 
     print(json.dumps(document(found), indent=2, allow_nan=False) if as_json else render(found, texts))
 
 
-def _measure(texts: Texts, as_json: bool) -> int:
-    """What has been measured. It only reads, and launches nothing."""
-    try:
-        home = detect().home()
-        path = workloads.default_path(Path(home))
-        stored = workloads.History(path).load()
-    except ReadError as error:
-        source, reason = error.source, error.reason
-    except OSError as error:
-        source = str(path)
-        if source.startswith(f"{home}/"):
-            source = f"~{source[len(home):]}"
-        reason = Reason.DENIED if isinstance(error, PermissionError) else Reason.FAILED
-    else:
-        repos, thresholds = workloads.load_catalog().repos, workloads.load_thresholds()
-        if as_json:
-            found = workloads.document(clock.now(), repos, stored, thresholds)
-            print(json.dumps(found, indent=2, allow_nan=False))
-        else:
-            print(measure_page.render(stored, repos, thresholds, texts, home))
-        return 0
-    message = texts("cli.history_unread", path=plain(source), reason=texts(f"reason.{reason.value}"))
-    print(message, file=sys.stderr)
-    return 1
+def _measure_order(args: argparse.Namespace) -> measure.Order | None:
+    """What to measure, None without a repo. Raises BadUsage."""
+    if args.repo is None:
+        for option in MEASURE_OPTIONS:
+            if getattr(args, option) is not None:
+                raise measure.BadUsage("cli.needs_repo", option=f"--{option}")
+        return None
+    repo = next(entry for entry in workloads.load_catalog().repos if entry.name == args.repo)
+    return measure.read_order(repo, args.value or (), args.folder, args.limit)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -186,13 +183,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         repo = getattr(args, "repo", None)
         if repo is not None:
-            known = [entry.name for entry in load_catalog().repos]
+            repos = (workloads.load_catalog() if args.command == "measure" else load_catalog()).repos
+            known = [entry.name for entry in repos]
             if repo not in known:
                 message = texts("cli.unknown_repo", repo=plain(shlex.join([repo])), choices=", ".join(known))
                 return _usage_error(current, texts, message)
+        order = None
+        if args.command == "measure":
+            try:
+                order = _measure_order(args)
+            except measure.BadUsage as error:
+                return _usage_error(current, texts, texts(error.key, **error.details))
         try:
+            if order is not None:
+                return measure.run(detect(), order, texts, args.json)
             if args.command == "measure":
-                return _measure(texts, args.json)
+                return measure.show(detect(), texts, args.json)
             _run(args.command, texts, args.json, repo)
         except KeyboardInterrupt:
             return INTERRUPTED

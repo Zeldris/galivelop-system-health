@@ -49,7 +49,7 @@
             ]
           },
           "runs": {
-            "$comment": "Oldest first.",
+            "$comment": "Oldest first. When one repo was asked to be measured, only the run just made.",
             "type": "array",
             "items": {
               "$ref": "#/$defs/run"
@@ -75,7 +75,7 @@
       }
     },
     "attempt": {
-      "$comment": "null when nothing was launched.",
+      "$comment": "What asking to measure one repo came to; null if none was given or it has no heavy task.",
       "type": [
         "object",
         "null"
@@ -118,6 +118,7 @@
           ],
           "properties": {
             "reason": {
+              "$comment": "From other-repo to several: why there is no folder to measure. declined: the person did not say yes.",
               "enum": [
                 "busy",
                 "turns-unknown",
@@ -126,7 +127,13 @@
                 "gvrun",
                 "not-runnable",
                 "no-folder",
-                "code-unknown"
+                "code-unknown",
+                "other-repo",
+                "not-a-checkout",
+                "unreadable",
+                "none-found",
+                "several",
+                "declined"
               ]
             },
             "detail": {

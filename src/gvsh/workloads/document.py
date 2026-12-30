@@ -2,12 +2,14 @@
 
 from collections.abc import Sequence
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from typing import NamedTuple
 
 from gvsh.names import utf8
 from gvsh.workloads.brakes import Brake, Thresholds, Unjudged, full_before, judge
 from gvsh.workloads.catalog import Repo
+from gvsh.workloads.checkout import Problem
 from gvsh.workloads.history import Stored
 from gvsh.workloads.launch import NotMeasured
 from gvsh.workloads.model import Run, baseline
@@ -16,15 +18,28 @@ from gvsh.workloads.record import to_data
 KIND = "gvsh.measure/0"
 
 
+class Refusal(str, Enum):
+    """Why the person's side stopped a measure."""
+
+    DECLINED = "declined"
+
+
+class Refused(NamedTuple):
+    """Why nothing was launched, when it is not `launch` that says it."""
+
+    reason: Problem | Refusal
+    detail: str | None = None
+
+
 class Attempt(NamedTuple):
-    """What a launch left besides its run: `log` has what was printed, `left` is the `{out}` folder that could not be
+    """What asking for a measure left besides its run: `log` has what was printed, `left` is the `{out}` folder that could not be
     deleted, `saved` says whether the run is in the history.
     """
 
     log: Path | None = None
     left: Path | None = None
     saved: bool = False
-    not_measured: NotMeasured | None = None
+    not_measured: NotMeasured | Refused | None = None
 
 
 def _name(value: object) -> str | None:

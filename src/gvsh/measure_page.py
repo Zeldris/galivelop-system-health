@@ -1,26 +1,42 @@
 """What `gvsh measure` prints for a person."""
 
-from collections.abc import Iterator, Sequence
+import json
+import posixpath
+import shlex
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime, timezone
+from pathlib import Path
 
 from gvsh.amounts import number
 from gvsh.names import plain
+from gvsh.platforms import ReadError
 from gvsh.texts import Texts
 from gvsh.workloads import (
     Brake,
+    Checkout,
     Figure,
+    NotFound,
+    NotMeasured,
+    Problem,
     Repo,
     Run,
     Stored,
     Thresholds,
     Unjudged,
+    Unread,
     baseline,
+    fill,
     full_before,
     judge,
 )
 
 
-def _path(path: str, home: str | None) -> str:
+# Stands in the plan for the folder that is not made until the launch.
+_OUT = "{out}"
+
+
+def show_path(path: str, home: str | None) -> str:
+    """With `~` for the home."""
     if home and (path == home or path.startswith(f"{home.rstrip('/')}/")):
         path = f"~{path[len(home.rstrip('/')):]}"
     return plain(path)
@@ -65,7 +81,7 @@ def _invalid(run: Run, texts: Texts) -> Iterator[str]:
 
 def _named(found: Brake | Unjudged, texts: Texts, home: str | None) -> str:
     name = texts(f"measure.bottleneck.{found.bottleneck.value}")
-    return name if found.subject is None else f"{name} {_path(found.subject, home)}"
+    return name if found.subject is None else f"{name} {show_path(found.subject, home)}"
 
 
 def _side(value: float, threshold: float) -> tuple[bool, bool]:
@@ -103,6 +119,12 @@ def _brake(brake: Brake, texts: Texts, home: str | None, key: str | None = None)
     return f"{_named(brake, texts, home)}: {_proof(brake, texts, key)}"
 
 
+def _unread(failed: Sequence[ReadError | Unread], texts: Texts, home: str | None) -> str:
+    return ", ".join(
+        f"{show_path(failure.source, home)} ({texts(f'reason.{failure.reason.value}')})" for failure in failed
+    )
+
+
 def _details(run: Run, thresholds: Thresholds, texts: Texts, home: str | None) -> Iterator[str]:
     invalid = list(_invalid(run, texts))
     if invalid:
@@ -124,10 +146,7 @@ def _details(run: Run, thresholds: Thresholds, texts: Texts, home: str | None) -
         ]
         yield texts("measure.unjudged", items=", ".join(items))
     if run.unread:
-        items = [
-            f"{_path(unread.source, home)} ({texts(f'reason.{unread.reason.value}')})" for unread in run.unread
-        ]
-        yield texts("measure.unread", items=", ".join(items))
+        yield texts("measure.unread", items=_unread(run.unread, texts, home))
     if run.exit_code or run.timed_out:
         full = [_brake(brake, texts, home, "measure.figure.free_before") for brake in full_before(run, thresholds)]
         if full:
@@ -140,7 +159,7 @@ def render_run(
     """One run in full. `label` is "baseline", "latest" or "run"."""
     title = texts(f"measure.label.{label}")
     if run.values:
-        given = ", ".join(f"{plain(name)}={_path(value, home)}" for name, value in run.values.items())
+        given = ", ".join(f"{plain(name)}={show_path(value, home)}" for name, value in run.values.items())
         title = f"{title} ({given})"
     head = f"{title}: {_when(run.start)}, {_duration(run.seconds, texts)}, {_outcome(run, texts)}"
     return "\n".join([head, *(f"  {line}" for line in _details(run, thresholds, texts, home))])
@@ -192,3 +211,100 @@ def render(
     if stored.unreadable:
         blocks.append(texts("measure.unreadable", lines=", ".join(map(str, stored.unreadable))))
     return "\n\n".join(blocks)
+
+
+def _command(command: Sequence[str]) -> str:
+    """As it would be typed, but for `{out}`, which needs no quotes."""
+
+    def quoted(part: str) -> str:
+        bare = part.replace(_OUT, "out")
+        return part if shlex.quote(bare) == bare else shlex.quote(part)
+
+    return plain(" ".join(map(quoted, command)))
+
+
+def render_plan(
+    repo: Repo, checkout: Checkout, values: Mapping[str, str], limit: float, texts: Texts, home: str | None = None
+) -> str:
+    """All that the person has to know before saying yes; `limit` is in seconds."""
+    workload = fill(repo.workload, values, _OUT)
+    lines = [texts("measure.plan.before", command=_command(command)) for command in workload.before]
+    lines.append(texts("measure.plan.command", command=_command(workload.command)))
+    folder = show_path(checkout.folder, home)
+    lines.append(texts("measure.plan.folder", folder=folder, origin=plain(checkout.origin)))
+    if checkout.unread:
+        lines.append(texts("measure.plan.unread", items=_unread(checkout.unread, texts, home)))
+    if workload.environment:
+        items = ", ".join(plain(f"{name}={value}") for name, value in workload.environment.items())
+        lines.append(texts("measure.plan.environment", items=items))
+    config = workload.config
+    if config is not None:
+        base = show_path(posixpath.join(checkout.folder, config.base), home)
+        items = ", ".join(
+            plain(f"{key} = {json.dumps(value, ensure_ascii=False)}") for key, value in config.set.items()
+        )
+        lines.append(texts("measure.plan.config", variable=plain(config.variable), base=base, items=items))
+    if any(_OUT in line for line in lines):
+        lines.append(texts("measure.plan.out"))
+    key = "measure.plan.turn" if workload.turn else "measure.plan.own_turn"
+    lines.append(texts(key, turn=", ".join(workload.turn or workload.own_turn)))
+    minutes = f"{limit / 60:g}".replace(".", texts("format.decimal_mark"))
+    lines.append(texts("measure.plan.limit_each" if workload.before else "measure.plan.limit", minutes=minutes))
+    if workload.changes:
+        items = ", ".join(show_path(path, home) for path in workload.changes)
+        lines.append(texts("measure.plan.changes", items=items))
+    for warning in workload.warnings:
+        lines.append(texts("measure.plan.warning", warning=texts(f"measure.warning.{warning.value}")))
+    return "\n".join([texts("measure.plan", repo=plain(repo.name)), *(f"  {line}" for line in lines)])
+
+
+def render_not_found(
+    error: NotFound, repo: str, is_given: bool, texts: Texts, home: str | None = None
+) -> str:
+    """Why there is no folder to measure; `is_given` is whether the person said which."""
+    key = f"measure.problem.{error.reason.value}"
+    if error.reason is Problem.UNREADABLE and not error.folders:
+        key = "measure.problem.no-current"
+    elif error.reason is Problem.OTHER_REPO and error.other is None:
+        key = "measure.problem.no-origin"
+    folders = ", ".join(show_path(folder, home) for folder in error.folders)
+    told = [texts(key, folders=folders, repo=plain(repo), other=plain(error.other or ""))]
+    if error.unread:
+        told.append(texts("measure.problem.unread", items=_unread(error.unread, texts, home)))
+    if not is_given:
+        told.append(texts("measure.problem.hint"))
+    return ". ".join(told)
+
+
+def render_obstacle(error: NotMeasured, texts: Texts) -> str:
+    told = texts(f"measure.obstacle.{error.reason.value}")
+    return f"{told}: {plain(error.detail)}" if error.detail else told
+
+
+def _leavings(log: Path | None, left: Path | None, texts: Texts, home: str | None) -> Iterator[str]:
+    if log is not None:
+        yield f"  {texts('measure.log', path=show_path(str(log), home))}"
+    if left is not None:
+        yield f"  {texts('measure.left', path=show_path(str(left), home))}"
+
+
+def render_unmeasured(
+    repo: str, reason: str, log: Path | None, left: Path | None, texts: Texts, home: str | None = None
+) -> str:
+    """`reason` is already for a person."""
+    head = texts("measure.unmeasured_now", repo=plain(repo), reason=reason)
+    return "\n".join([head, *_leavings(log, left, texts, home)])
+
+
+def render_measured(
+    run: Run,
+    stored: Stored,
+    thresholds: Thresholds,
+    log: Path,
+    left: Path | None,
+    texts: Texts,
+    home: str | None = None,
+) -> str:
+    """The run just made, `stored` being what the history has now."""
+    label = "baseline" if run == baseline(stored.runs, run.repo, run.values) else "run"
+    return "\n".join([render_run(run, thresholds, texts, home, label), *_leavings(log, left, texts, home)])

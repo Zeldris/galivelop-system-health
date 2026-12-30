@@ -373,10 +373,18 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual((code, out), (1, ""))
         self.assertIn("HOME (does not exist)", err)
 
-    def test_no_repo_yet(self):
-        code, _, err = self.measure("galivelop-ade", "--lang", "en")
-        self.assertEqual(code, 2)
-        self.assertIn("unrecognized arguments: galivelop-ade", err)
+    def test_the_options_to_measure_need_a_repo(self):
+        for option, value in (("--value", "a=b"), ("--folder", "/x"), ("--limit", "5")):
+            for language, text in (("en", f"option {option} needs a repo"), ("es", "solo vale con un repo")):
+                with self.subTest(option=option, language=language):
+                    code, out, err = self.measure(option, value, "--lang", language)
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn(text, err)
+
+    def test_unknown_repo(self):
+        code, out, err = self.measure("a\x1b[31m", "--lang", "en")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("unknown repo: 'a\\x1b[31m' (choose from: galivelop-ade, ", err)
 
 
 class InterruptTest(unittest.TestCase):
