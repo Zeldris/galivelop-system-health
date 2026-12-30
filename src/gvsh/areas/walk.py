@@ -7,7 +7,6 @@ import contextlib
 import multiprocessing
 import os
 import posixpath
-import re
 import signal
 from collections.abc import Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
@@ -17,6 +16,7 @@ from typing import NamedTuple, TypeVar
 
 from gvsh.areas.catalog import Patterns
 from gvsh.areas.model import Area, AreaClass, Owner, OwnerKind
+from gvsh.clones import read_origin
 from gvsh.platforms import Folder, Platform, ReadError, Reason
 
 T = TypeVar("T")
@@ -138,34 +138,14 @@ class Walker:
 
     def _repo(self, path: str, folder: Folder) -> str:
         """The name of a repo: that of its remote `origin`, because a clone can be in a directory of any name."""
-        git = f"{path}/.git"
-        if ".git" in folder.files:
-            # Made with `git worktree`: it says where the main one is, which can be a bare one, `<name>.git`.
-            pointer = re.match(r"gitdir: ([^\n\0]+)\n?\Z", self._text(git))
-            target = posixpath.normpath(posixpath.join(path, pointer[1])) if pointer else ""
-            main = re.fullmatch(r"(/.+\.git)/worktrees/[^/]+", target)
-            if main:
-                git = main[1]
-                path = git.removesuffix(".git").rstrip("/")
-        section = re.search(r'^\[remote "origin"\]\n((?:[^\[].*\n?)*)', self._text(f"{git}/config"), re.MULTILINE)
-        url = re.search(r"^\s*url\s*=\s*(.+?)\s*$", section[1], re.MULTILINE) if section else None
-        name = _last_part(url[1]) if url else ""
-        return posixpath.basename(path) if name in ("", ".", "..") else name
+        origin = read_origin(self._platform, path, folder)
+        return origin.name or posixpath.basename(origin.main)
 
     def _text(self, path: str) -> str:
         try:
             return self._platform.text(path)
         except ReadError:
             return ""
-
-
-def _last_part(url: str) -> str:
-    """The name at the end of the address of a repo; empty without one. The rest can carry a password or a token."""
-    address = re.split(r"[?#]", url)[0]
-    before, scheme, after = address.partition("://")
-    rest = (after if scheme else before).rpartition("@")[2]
-    route = rest.partition("/")[2] if scheme else rest
-    return re.split(r"[/:]", route.rstrip("/"))[-1].removesuffix(".git")
 
 
 def _is_work(area: Area) -> bool:
