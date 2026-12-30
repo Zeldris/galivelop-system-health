@@ -116,14 +116,16 @@ class MeasureCase(unittest.TestCase):
         url = f"https://someone:{SECRET}@example.com/someone/{name}.git"
         (folder / ".git" / "config").write_text(f'[remote "origin"]\n\turl = {url}\n')
 
-    def measure(self, *argv, answer="yes\n", language="en", repo="example"):
-        """(code, stdout, stderr); `answer` is what stdin has, or what it is."""
+    def measure(self, *argv, answer="yes\n", language="en", repo="example", **outputs):
+        """(code, stdout, stderr); `answer` is what stdin has, or what it is, and `outputs` may say what `out` and
+        `err` are: None is one closed from the start.
+        """
         catalog = Catalog((
             Repo("example", DAY, self.workload),
             Repo("light", DAY, none=NoWorkload.TESTS_ONLY),
         ))
         here = {"side_effect": self.here} if isinstance(self.here, OSError) else {"return_value": self.here}
-        out, err = io.StringIO(), io.StringIO()
+        out, err = (outputs.get(name, io.StringIO()) for name in ("out", "err"))
         environ = {"COLUMNS": "100", "PATH": os.environ.get("PATH", os.defpath)}
         with (
             mock.patch.dict(os.environ, environ, clear=True),
@@ -135,8 +137,9 @@ class MeasureCase(unittest.TestCase):
             contextlib.redirect_stderr(err),
         ):
             code = main(["measure", repo, *argv, "--lang", language])
-        self.assertNotIn(SECRET, out.getvalue() + err.getvalue())
-        return code, out.getvalue(), err.getvalue()
+        out, err = (output.getvalue() if output else "" for output in (out, err))
+        self.assertNotIn(SECRET, out + err)
+        return code, out, err
 
     def document(self, out):
         found = json.loads(out)
@@ -152,6 +155,12 @@ class MeasureCase(unittest.TestCase):
 
     def launching(self, **given):
         """`launch` replaced by one that gives, or raises, this."""
+        if isinstance(outcome := given.get("return_value"), Outcome):
+            def launch(*_, save, **options):
+                save(outcome.run)
+                return outcome
+
+            given = {"side_effect": launch}
         return mock.patch("gvsh.workloads.launch", **given)
 
     def measure_alone(self, *argv):
@@ -187,6 +196,8 @@ class UsageTest(MeasureCase):
         self.refused(*both, "--value", "=3", text="does not ask for the value")
         self.refused(*both, "--value", "a=1", text="the value a is repeated")
         self.refused("--value", "a=", "--value", "b=2", text="the value a is empty")
+        for value in ("{out}", "x/{out}/y"):
+            self.refused("--value", f"a={value}", "--value", "b=2", text="the value a cannot hold {out}")
         self.refused("--value", "a", text="--value goes as NAME=VALUE: a")
         self.refused("--value", ODD, text="NAME=VALUE: a\\x1b[31m\\nb\\xff")
         self.refused("--value", f"{ODD}=1", text="the value a\\x1b[31m\\nb\\xff")
@@ -279,7 +290,7 @@ class PlanTest(MeasureCase):
 class AnswerTest(MeasureCase):
     def test_a_yes_in_any_language(self):
         for language in ("es", "en"):
-            for answer in ("sí\n", "si\n", "s\n", "SÍ\n", "si\u0301\n", "yes\n", "y\n", " Yes \r\n", "yes"):
+            for answer in ("sí\n", "si\n", "SÍ\n", "si\u0301\n", "yes\n", " Yes \r\n", "yes"):
                 with self.subTest(language=language, answer=answer):
                     with self.launching(return_value=self.outcome()) as launch:
                         self.assertEqual(self.measure(answer=answer, language=language)[0], 0)
@@ -289,7 +300,7 @@ class AnswerTest(MeasureCase):
         unreadable = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "x")
         closed = io.StringIO()
         closed.close()
-        answers = ["no\n", "n\n", "\n", "", "yes please\n", "\nyes\n", "1\n", None, closed,
+        answers = ["no\n", "n\n", "s\n", "y\n", "\n", "", "yes please\n", "\nyes\n", "1\n", None, closed,
                    Input(OSError(5, "x")), Input(unreadable)]
         for answer in answers:
             for argv in ((), ("--json",)):
@@ -305,6 +316,51 @@ class AnswerTest(MeasureCase):
                             "log": None, "left": None, "saved": False,
                             "not_measured": {"reason": "declined", "detail": None},
                         })
+
+
+    def test_nowhere_to_show_it(self):
+        class Gone(io.StringIO):
+            """A terminal that has gone."""
+
+            def write(self, _):
+                raise OSError(5, "x")
+
+        texts = {"en": "there is nowhere to show what would be run", "es": "no hay dónde enseñar lo que se va a lanzar"}
+        for closed in (None, Gone()):
+            for answer in ("yes\n", "no\n"):
+                launching = self.launching(side_effect=AssertionError("launched"))
+                with self.subTest(closed=closed, answer=answer), launching:
+                    for language, text in texts.items():
+                        code, _, err = self.measure(answer=answer, language=language, out=closed)
+                        self.assertEqual(code, 1)
+                        self.assertIn(text, err)
+                    code, out, _ = self.measure("--json", answer=answer, err=closed)
+                    self.assertEqual(code, 1)
+                    reason = {"reason": "not-shown", "detail": None}
+                    self.assertEqual(self.document(out)["attempt"]["not_measured"], reason)
+                    self.assert_untouched()
+
+    def test_with_stderr_closed_nothing_of_it_goes_to_stdout(self):
+        code, out, _ = self.measure(answer="no\n", err=None)
+        self.assertEqual(code, 1)
+        self.assertTrue(out.endswith("nothing is run.\n"), out)
+
+    def test_what_was_typed_before_the_question_is_no_answer(self):
+        person, terminal = os.openpty()
+        self.addCleanup(os.close, person)
+
+        class Terminal(io.TextIOWrapper):
+            def readline(self, *_):
+                # Now there is a question.
+                os.write(person, b"no\n")
+                return super().readline()
+
+        os.write(person, b"yes\n")
+        with Terminal(open(terminal, "rb"), encoding="utf-8") as answer:
+            with self.launching(side_effect=AssertionError("launched")):
+                code, _, err = self.measure(answer=answer)
+        self.assertEqual(code, 1)
+        self.assertIn("nothing is run without a yes", err)
 
 
 class RunTest(MeasureCase):
@@ -336,6 +392,19 @@ class RunTest(MeasureCase):
             self.assertIn("Command: sh -c", err)
             self.assertIn("Run it?", err)
 
+    def test_an_earlier_baseline_that_may_not_have_been_read(self):
+        self.history.parent.mkdir(parents=True)
+        texts = {"en": "An earlier baseline may be in the lines of the history that could not be read: 1",
+                 "es": "Puede haber una partida anterior en las líneas del historial que no se pudieron leer: 1"}
+        for language, text in texts.items():
+            self.history.write_text("broken\n")
+            with self.subTest(language):
+                with self.launching(return_value=self.outcome()):
+                    self.assertIn(text, self.measure(language=language)[1])
+                # That one is the baseline already.
+                with self.launching(return_value=self.outcome(start="2000-01-02T00:00:00+00:00")):
+                    self.assertNotIn(text, self.measure(language=language)[1])
+
     def test_values_reach_the_command_with_the_home(self):
         self.workload = sh('printf "%s " {a} {b} x{c} {d} > ran', values=("a", "b", "c", "d"))
         given = [part for value in ("a=~/x", "b=k=v", "c=~other", "d=~") for part in ("--value", value)]
@@ -347,7 +416,7 @@ class RunTest(MeasureCase):
         for argv, seconds in (((), 3600), (("--limit", "0.5"), 30)):
             with self.subTest(argv=argv), self.launching(return_value=self.outcome()) as launch:
                 self.measure(*argv)
-                self.assertEqual(launch.call_args.kwargs, {"limit": seconds})
+                self.assertEqual(launch.call_args.kwargs["limit"], seconds)
 
     def test_the_order_of_the_steps(self):
         steps = []
@@ -362,7 +431,7 @@ class RunTest(MeasureCase):
         class Asked(io.StringIO):
             def readline(self, *_):
                 steps.append("ask" if "Run it?" in sys.stdout.getvalue() else "ask unseen")
-                return "y\n"
+                return "yes\n"
 
         with (
             mock.patch.object(History, "load", step("load", History.load)),
@@ -581,6 +650,71 @@ class SignalTest(MeasureCase):
                 self.assertFalse(self.history.exists())
                 self.assertEqual(list((self.home / ".cache/gvsh").iterdir()), [])
                 self.assert_given_back()
+
+    def test_what_comes_after_the_first_lets_it_clean_up(self):
+        for first, second in ((1, 1), (15, 1), (1, 15), (2, 1), (2, 15)):
+            with self.subTest(first=first, second=second):
+                self.assertTrue(self.is_cleaned(first, second))
+
+    def test_another_sigint_forces_the_end(self):
+        for first in (1, 2, 15):
+            with self.subTest(first=first):
+                self.assertFalse(self.is_cleaned(first, 2, 60))
+
+    def is_cleaned(self, first, second, seconds=0.3):
+        """Whether the task ends its cleaning, which takes some seconds, with a second signal in the middle."""
+        cleaned = self.folder / "cleaned"
+        cleaned.unlink(missing_ok=True)
+        clean = f"trap - INT; kill -{second} $PPID; sleep {seconds}; touch cleaned; exit 1"
+        self.workload = sh(f"trap '{clean}' INT; kill -{first} $PPID; while :; do sleep 0.05; done")
+        self.assertEqual(self.measure()[0], 130)
+        self.assertEqual(self.got, [])
+        self.assertEqual(list((self.home / ".cache/gvsh").iterdir()), [])
+        self.assert_given_back()
+        return cleaned.exists()
+
+    def test_the_wait_is_told(self):
+        self.workload = sh("kill -INT $PPID; exec sleep 60")
+        texts = {"en": "stopping the task and waiting for it to clean up", "es": "parando la carga y esperando"}
+        for language, text in texts.items():
+            with self.subTest(language):
+                code, _, err = self.measure(language=language)
+                self.assertEqual((code, err.count(text), err.count("\n")), (130, 1, 1))
+
+    def test_what_an_interruption_leaves_is_told(self):
+        self.workload = sh("kill -INT $PPID; exec sleep 60")
+        with mock.patch("shutil.rmtree"):
+            code, out, err = self.measure("--json")
+        self.assertEqual((code, out), (130, ""))
+        left, = (self.home / ".cache/gvsh").iterdir()
+        self.assertIn(f"could not be deleted: ~/.cache/gvsh/{left.name}\n", err)
+
+    def test_while_it_is_saved(self):
+        real = History.append
+
+        def append(history, run):
+            signal.raise_signal(number)
+            real(history, run)
+
+        texts = {"en": "the run had ended and is saved", "es": "la medida había acabado y está guardada"}
+        for number in (signal.SIGINT, *self.NUMBERS):
+            for language, text in texts.items():
+                with self.subTest(number=number, language=language), mock.patch.object(History, "append", append):
+                    self.history.unlink(missing_ok=True)
+                    code, _, err = self.measure(language=language)
+                    self.assertEqual((code, len(History(self.history).load().runs)), (130, 1))
+                    self.assertIn(text, err)
+
+    def test_while_it_fails_to_be_saved(self):
+        def append(*_):
+            signal.raise_signal(signal.SIGTERM)
+            raise PermissionError(13, "x")
+
+        with mock.patch.object(History, "append", append):
+            code, _, err = self.measure()
+        self.assertEqual(code, 130)
+        self.assertIn("could not be saved in the history", err)
+        self.assertNotIn("is saved", err)
 
     def test_at_the_question(self):
         for number in (signal.SIGINT, *self.NUMBERS):

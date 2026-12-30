@@ -22,6 +22,8 @@ class Refusal(str, Enum):
     """Why the person's side stopped a measure."""
 
     DECLINED = "declined"
+    # There was nowhere to show what would be run.
+    NOT_SHOWN = "not-shown"
 
 
 class Refused(NamedTuple):
@@ -32,8 +34,8 @@ class Refused(NamedTuple):
 
 
 class Attempt(NamedTuple):
-    """What asking for a measure left besides its run: `log` has what was printed, `left` is the `{out}` folder that could not be
-    deleted, `saved` says whether the run is in the history.
+    """What asking for a measure left besides its run: `log` has what was printed, `left` is the `{out}` folder that
+    could not be deleted, `saved` says whether the run is in the history.
     """
 
     log: Path | None = None

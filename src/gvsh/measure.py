@@ -6,13 +6,14 @@ import json
 import os
 import signal
 import sys
+import termios
 import threading
 import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import NamedTuple, TextIO
 
 from gvsh import clock, measure_page, workloads
 from gvsh.names import plain
@@ -21,6 +22,7 @@ from gvsh.texts import SUPPORTED, Texts
 from gvsh.workloads import (
     Attempt,
     History,
+    Interrupted,
     NotFound,
     NotMeasured,
     Obstacle,
@@ -31,6 +33,7 @@ from gvsh.workloads import (
     Run,
     Stored,
 )
+from gvsh.workloads.catalog import OUT
 
 LIMIT_MINUTES = 60.0
 
@@ -74,6 +77,9 @@ def _read_values(repo: Repo, given: Sequence[str]) -> Mapping[str, str]:
             raise BadUsage("cli.value_repeated", name=name)
         if not value:
             raise BadUsage("cli.value_empty", name=name)
+        # The command would get it as it is, while what is shown before asking says that it is a folder.
+        if f"{{{OUT}}}" in value:
+            raise BadUsage("cli.value_out", name=name)
         found[name] = value
     missing = [name for name in asked if name not in found]
     if missing:
@@ -143,14 +149,42 @@ def _measure(platform: Platform, order: Order, texts: Texts, as_json: bool) -> i
         told = measure_page.render_not_found(error, repo.name, folder is not None, texts, home)
         return refuse(Refused(error.reason, _detail(error)), told)
 
-    shown = sys.stderr if as_json else sys.stdout
-    print(measure_page.render_plan(repo, checkout, values, order.limit, texts, home), file=shown)
-    print(texts("measure.question"), file=shown, flush=True)
+    screen = sys.stderr if as_json else sys.stdout
+    plan = measure_page.render_plan(repo, checkout, values, order.limit, texts, home)
+    if not _show(screen, plan):
+        return refuse(Refused(Refusal.NOT_SHOWN), texts("measure.refusal.not-shown"))
+    _forget_typed()
+    if not _show(screen, texts("measure.question")):
+        return refuse(Refused(Refusal.NOT_SHOWN), texts("measure.refusal.not-shown"))
     if not _said_yes():
         return refuse(Refused(Refusal.DECLINED), texts("measure.refusal.declined"))
 
+    # What came of saving the run: None is that it is saved.
+    saved: list[OSError | None] = []
+
+    def save(run: Run) -> None:
+        try:
+            History(path).append(run)
+        except OSError as error:
+            saved.append(error)
+        else:
+            saved.append(None)
+
+    def stopping() -> None:
+        _say(texts("measure.stopping"))
+
     try:
-        outcome = workloads.launch(platform, repo, Path(checkout.folder), values, limit=order.limit)
+        outcome = workloads.launch(
+            platform, repo, Path(checkout.folder), values, limit=order.limit, save=save, stopping=stopping
+        )
+    except Interrupted as error:
+        if saved and saved[0] is None:
+            _say(texts("measure.interrupted_saved"))
+        elif saved:
+            _say_history("cli.history_unsaved", path, home, saved[0], texts)
+        if error.left is not None:
+            _say(measure_page.render_left(error.left, texts, home))
+        raise
     except NotMeasured as error:
         return refuse(error, measure_page.render_obstacle(error, texts), error.log, error.left)
     except (OSError, ReadError) as error:
@@ -158,12 +192,9 @@ def _measure(platform: Platform, order: Order, texts: Texts, as_json: bool) -> i
         why = NotMeasured(Obstacle.NOT_RUNNABLE, _cause(error))
         return refuse(why, measure_page.render_obstacle(why, texts))
 
-    made, is_saved = outcome.run, True
-    try:
-        History(path).append(made)
-    except OSError as error:
-        is_saved = False
-        _say_history("cli.history_unsaved", path, home, error, texts)
+    made, is_saved = outcome.run, saved[0] is None
+    if not is_saved:
+        _say_history("cli.history_unsaved", path, home, saved[0], texts)
     else:
         # Which one is the baseline is decided over what is stored.
         try:
@@ -182,15 +213,21 @@ def _measure(platform: Platform, order: Order, texts: Texts, as_json: bool) -> i
 @contextmanager
 def _ends_interrupt() -> Iterator[None]:
     """SIGTERM and SIGHUP raise KeyboardInterrupt meanwhile, unless they are ignored: what is launched has a session of
-    its own, and would outlive gvsh.
+    its own, and would outlive gvsh. Once something has interrupted they do nothing, as a terminal that closes gives
+    two SIGHUP and the second would kill what is cleaning up; another SIGINT, which is the person, still does.
     """
+    is_interrupted = False
 
     def interrupt(number, frame) -> None:
+        nonlocal is_interrupted
+        if is_interrupted and number != signal.SIGINT:
+            return
+        is_interrupted = True
         raise KeyboardInterrupt
 
     before = {}
     try:
-        for number in (signal.SIGTERM, signal.SIGHUP):
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             handler = signal.getsignal(number)
             # None is one that Python did not set, and could not give back.
             if handler not in (signal.SIG_IGN, None):
@@ -224,9 +261,30 @@ def _say_history(key: str, path: Path, home: str, error: OSError, texts: Texts) 
 
 
 def _say(message: str) -> None:
+    """In stderr; with nowhere to say it, the exit code is what is left."""
     # After what went to the other output, if both are the same screen.
-    sys.stdout.flush()
-    print(message, file=sys.stderr)
+    with suppress(OSError):
+        if sys.stdout is not None:
+            sys.stdout.flush()
+    _show(sys.stderr, message)
+
+
+def _show(screen: TextIO | None, message: str) -> bool:
+    """Whether it could be written there; None, for which `print` takes stdout, is an output closed from the start."""
+    if screen is None:
+        return False
+    try:
+        print(message, file=screen, flush=True)
+    except OSError:
+        return False
+    return True
+
+
+def _forget_typed() -> None:
+    """What was typed in the terminal before there was a question does not answer it."""
+    with suppress(OSError, ValueError, termios.error):
+        if sys.stdin is not None and sys.stdin.isatty():
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
 
 
 def _reason(error: OSError) -> Reason:

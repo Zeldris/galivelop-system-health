@@ -17,7 +17,7 @@ from gvsh.workloads.catalog import Catalog, Repo, load_catalog, parse_catalog
 from gvsh.workloads.checkout import Checkout, NotFound, Problem, find
 from gvsh.workloads.document import Attempt, Refusal, Refused, document
 from gvsh.workloads.history import History, Stored, default_path
-from gvsh.workloads.launch import NotMeasured, Obstacle, Outcome, fill, launch
+from gvsh.workloads.launch import Interrupted, NotMeasured, Obstacle, Outcome, fill, launch
 from gvsh.workloads.model import (
     Bottleneck,
     Caution,
@@ -44,6 +44,7 @@ __all__ = [
     "Figure",
     "Heat",
     "History",
+    "Interrupted",
     "Judgement",
     "NoWorkload",
     "NotFound",

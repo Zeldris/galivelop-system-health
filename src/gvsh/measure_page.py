@@ -285,7 +285,11 @@ def _leavings(log: Path | None, left: Path | None, texts: Texts, home: str | Non
     if log is not None:
         yield f"  {texts('measure.log', path=show_path(str(log), home))}"
     if left is not None:
-        yield f"  {texts('measure.left', path=show_path(str(left), home))}"
+        yield f"  {render_left(left, texts, home)}"
+
+
+def render_left(left: Path, texts: Texts, home: str | None = None) -> str:
+    return texts("measure.left", path=show_path(str(left), home))
 
 
 def render_unmeasured(
@@ -307,4 +311,7 @@ def render_measured(
 ) -> str:
     """The run just made, `stored` being what the history has now."""
     label = "baseline" if run == baseline(stored.runs, run.repo, run.values) else "run"
-    return "\n".join([render_run(run, thresholds, texts, home, label), *_leavings(log, left, texts, home)])
+    lines = [render_run(run, thresholds, texts, home, label)]
+    if label == "baseline" and stored.unreadable:
+        lines.append(f"  {texts('measure.baseline_unread', lines=', '.join(map(str, stored.unreadable)))}")
+    return "\n".join([*lines, *_leavings(log, left, texts, home)])

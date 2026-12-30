@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -15,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from gvsh.platforms import ReadError, Reason
-from gvsh.workloads import Config, NotMeasured, Obstacle, Repo, Workload, fill, launch
+from gvsh.workloads import Config, Interrupted, NotMeasured, Obstacle, Repo, Workload, fill, launch
 from gvsh.workloads.launch import _family, _look_up, _signal
 from tests.machines import gvrun_status
 from tests.test_sampling import Machine, memory, stalls
@@ -169,7 +170,7 @@ class LaunchCase(unittest.TestCase):
         return Machine(home=str(self.home), **answers)
 
     def launch(self, command, platform=None, values={}, limit=30.0, repo="example", graces=(0.5, 0.5),
-               look_seconds=0.05, **fields):
+               look_seconds=0.05, save=lambda run: None, stopping=lambda: None, **fields):
         fields.setdefault("own_turn", () if "turn" in fields else ("gpu",))
         workload = Workload(command, values=tuple(values), **fields)
         return launch(
@@ -182,6 +183,8 @@ class LaunchCase(unittest.TestCase):
             turns_seconds=0.05,
             interrupt_seconds=graces[0],
             grace_seconds=graces[1],
+            save=save,
+            stopping=stopping,
         )
 
     def launch_to_the_limit(self, command, ready=1, **given):
@@ -394,11 +397,42 @@ class RunTest(LaunchCase):
         self.addCleanup(lambda: (left / "locked").chmod(0o700))
         self.assertEqual(self.left_in_cache(), [left])
 
-    def test_an_interruption_of_the_deletion_keeps_the_measure(self):
-        with mock.patch("shutil.rmtree", side_effect=KeyboardInterrupt):
-            outcome = self.launch(sh("exit 3"))
-        self.assertEqual(outcome.run.exit_code, 3)
-        self.assertEqual(self.left_in_cache(), [outcome.left])
+    def test_a_signal_once_it_is_measured_loses_nothing(self):
+        real, saved = shutil.rmtree, []
+
+        def save(run):
+            signal.raise_signal(signal.SIGINT)
+            saved.append(run.exit_code)
+
+        def rmtree(*arguments, **options):
+            signal.raise_signal(signal.SIGINT)
+            real(*arguments, **options)
+
+        cases = (("saving", save, real), ("deleting", lambda run: saved.append(run.exit_code), rmtree))
+        for step, given, delete in cases:
+            with self.subTest(step), mock.patch("shutil.rmtree", delete):
+                saved.clear()
+                with self.assertRaises(Interrupted) as raised:
+                    self.launch(sh("exit 3"), save=given)
+                self.assertEqual((saved, raised.exception.left, self.left_in_cache()), ([3], None, []))
+
+    def test_another_signal_does_not_cut_the_deletion(self):
+        real = shutil.rmtree
+
+        def rmtree(*arguments, **options):
+            signal.raise_signal(signal.SIGINT)
+            real(*arguments, **options)
+
+        ends = {"interrupted": "kill -INT $PPID; exec sleep 60", "not measured": "exit 75"}
+        for name, script in ends.items():
+            with self.subTest(name), mock.patch("shutil.rmtree", rmtree), self.assertRaises(Interrupted) as raised:
+                self.launch(sh(f"touch {{out}}/x; {script}"), turn=("cpu",))
+            self.assertEqual((raised.exception.left, self.left_in_cache()), (None, []))
+
+    def test_an_interruption_tells_what_could_not_be_deleted(self):
+        with mock.patch("shutil.rmtree"), self.assertRaises(Interrupted) as raised:
+            self.launch(sh("kill -INT $PPID; exec sleep 60"))
+        self.assertEqual(self.left_in_cache(), [raised.exception.left])
 
     def test_an_old_log_becomes_private_and_a_link_is_refused(self):
         log = self.launch(("true",)).log
@@ -555,6 +589,29 @@ class StopTest(LaunchCase):
             self.launch_to_the_limit(sh(script), ready=2, graces=(60, 60))
         self.assertLess(time.monotonic() - began, 40)
         self.assert_ended(2)
+
+    def test_the_stop_is_told_once_the_command_has_its_signal(self):
+        told = []
+
+        def stopping():
+            wait_until((self.folder / "got").exists)
+            told.append(1)
+
+        script = "trap 'touch got; exit 1' INT; echo $$ > pids; while :; do sleep 0.05; done"
+        self.launch_to_the_limit(sh(script), graces=(30, 30), stopping=stopping)
+        self.assertEqual(told, [1])
+        self.launch(("true",), stopping=stopping)
+        self.assertEqual(told, [1])
+
+    def test_what_fails_when_it_tells_the_stop_leaves_nothing_running(self):
+        for error in (KeyboardInterrupt, RuntimeError):
+            with self.subTest(error=error.__name__), self.assertRaisesRegex(error, "telling"):
+                self.pids.unlink(missing_ok=True)
+                self.launch_to_the_limit(
+                    sh("trap '' INT TERM; sleep 60 & echo $$ $! > pids; wait"), ready=2, graces=(60, 60),
+                    stopping=mock.Mock(side_effect=error("telling")),
+                )
+            self.assert_ended(2)
 
     def test_what_no_longer_descends_from_it_stays(self):
         script = f"({elsewhere('exec sleep 60')} &); echo $$ >> pids; exec sleep 60"

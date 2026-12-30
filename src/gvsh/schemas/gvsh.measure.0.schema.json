@@ -118,7 +118,7 @@
           ],
           "properties": {
             "reason": {
-              "$comment": "From other-repo to several: why there is no folder to measure. declined: the person did not say yes.",
+              "$comment": "From other-repo to several: why there is no folder to measure. declined: the person did not say yes. not-shown: there was nowhere to show what would be run.",
               "enum": [
                 "busy",
                 "turns-unknown",
@@ -133,7 +133,8 @@
                 "unreadable",
                 "none-found",
                 "several",
-                "declined"
+                "declined",
+                "not-shown"
               ]
             },
             "detail": {
