@@ -11,13 +11,14 @@ import json
 import shlex
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
-from gvsh import __version__, check, needs_page, space
+from gvsh import __version__, check, clock, measure_page, needs_page, space, workloads
 from gvsh.areas import document as space_document, survey
 from gvsh.diagnosis import document as report_document, examine
 from gvsh.names import plain
 from gvsh.needs import document as need_document, load_catalog, survey_needs
-from gvsh.platforms import detect
+from gvsh.platforms import ReadError, Reason, detect
 from gvsh.texts import SUPPORTED, Texts, choose_language
 
 USAGE_ERROR = 2
@@ -83,6 +84,7 @@ def _build_parser(texts: Texts) -> tuple[_Parser, dict[str, _Parser]]:
         ("check", "cli.json_help"),
         ("space", "cli.space_json_help"),
         ("needs", "cli.needs_json_help"),
+        ("measure", "cli.measure_json_help"),
     ):
         about = texts(f"cli.{name}_help")
         command = commands.add_parser(name, help=about, description=about, **settings)
@@ -126,6 +128,32 @@ def _run(command: str, texts: Texts, as_json: bool, repo: str | None = None) -> 
     print(json.dumps(document(found), indent=2, allow_nan=False) if as_json else render(found, texts))
 
 
+def _measure(texts: Texts, as_json: bool) -> int:
+    """What has been measured. It only reads, and launches nothing."""
+    try:
+        home = detect().home()
+        path = workloads.default_path(Path(home))
+        stored = workloads.History(path).load()
+    except ReadError as error:
+        source, reason = error.source, error.reason
+    except OSError as error:
+        source = str(path)
+        if source.startswith(f"{home}/"):
+            source = f"~{source[len(home):]}"
+        reason = Reason.DENIED if isinstance(error, PermissionError) else Reason.FAILED
+    else:
+        repos, thresholds = workloads.load_catalog().repos, workloads.load_thresholds()
+        if as_json:
+            found = workloads.document(clock.now(), repos, stored, thresholds)
+            print(json.dumps(found, indent=2, allow_nan=False))
+        else:
+            print(measure_page.render(stored, repos, thresholds, texts, home))
+        return 0
+    message = texts("cli.history_unread", path=plain(source), reason=texts(f"reason.{reason.value}"))
+    print(message, file=sys.stderr)
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run gvsh and return its exit code."""
     argv = sys.argv[1:] if argv is None else list(argv)
@@ -163,6 +191,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 message = texts("cli.unknown_repo", repo=plain(shlex.join([repo])), choices=", ".join(known))
                 return _usage_error(current, texts, message)
         try:
+            if args.command == "measure":
+                return _measure(texts, args.json)
             _run(args.command, texts, args.json, repo)
         except KeyboardInterrupt:
             return INTERRUPTED

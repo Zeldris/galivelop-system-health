@@ -8,11 +8,13 @@ from gvsh.workloads.brakes import (
     Judgement,
     Thresholds,
     Unjudged,
+    full_before,
     judge,
     load_thresholds,
     parse_thresholds,
 )
 from gvsh.workloads.catalog import Catalog, Repo, load_catalog, parse_catalog
+from gvsh.workloads.document import Attempt, document
 from gvsh.workloads.history import History, Stored, default_path
 from gvsh.workloads.launch import NotMeasured, Obstacle, Outcome, fill, launch
 from gvsh.workloads.model import (
@@ -31,6 +33,7 @@ from gvsh.workloads.record import from_data, to_data
 from gvsh.workloads.sampling import Sampler
 
 __all__ = [
+    "Attempt",
     "Bottleneck",
     "Brake",
     "Catalog",
@@ -55,8 +58,10 @@ __all__ = [
     "Workload",
     "baseline",
     "default_path",
+    "document",
     "fill",
     "from_data",
+    "full_before",
     "judge",
     "launch",
     "load_catalog",
