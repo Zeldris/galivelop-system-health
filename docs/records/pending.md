@@ -70,6 +70,7 @@
 - (2026-12-30) SH-42, leve: `clones._guess` puede dar un trozo de la contraseña como nombre en `gvsh space` con `https://u:pa/ss#w@host/…` sin comillas, que git corta en `#`. Vacío si el host no es válido y no hay `@`.
 - (2026-12-30) SH-42, leve: en `gvsh space`, los worktrees de un `tool/.bare` sin `origin` salen como `.bare`, y dos proyectos así comparten dueño. Si el nombre empieza por punto, usar el de la carpeta que lo contiene (`areas/walk.py`).
 - (2026-12-30) SH-42, leve: la forma `[git@host:22]:tool` (scp con puerto) da el nombre `22]:tool`. Quitar los corchetes de fuera antes de separar el usuario (`clones._address`).
+- (2026-12-30) SH-42, leve: si la salida falla al escribir (`> /dev/full`), `gvsh measure <repo>` sale con 120 y no con 1, porque Python vuelve a escribir lo pendiente al cerrar. Llevar ese descriptor a `/dev/null` tras el fallo y probarlo con un subproceso (`measure._show`).
 
 ## Decidido
 
