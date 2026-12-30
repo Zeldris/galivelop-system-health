@@ -7,12 +7,14 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from gvsh import __version__
 from gvsh.cli import main
+from gvsh.platforms import ReadError, Reason
 from gvsh.platforms.steamos import SteamOS
 from tests.machines import ENVIRON, build, deck_host, steam_deck
 from tests.schemas import problems
@@ -113,8 +115,8 @@ class UsageErrorTest(unittest.TestCase):
         cases = [
             (("--nope",), "gvsh: error de uso: argumentos no reconocidos: --nope",
              "gvsh: error: unrecognized arguments: --nope"),
-            (("extra", "--version"), "gvsh: error de uso: orden no reconocida: extra --version (hay: check, space, needs)",
-             "gvsh: error: unknown command: extra --version (choose from: check, space, needs)"),
+            (("extra", "--version"), "gvsh: error de uso: orden no reconocida: extra --version (hay: check, space, needs, measure)",
+             "gvsh: error: unknown command: extra --version (choose from: check, space, needs, measure)"),
             (("--vers",), "gvsh: error de uso: argumentos no reconocidos: --vers",
              "gvsh: error: unrecognized arguments: --vers"),
         ]
@@ -142,7 +144,7 @@ class UsageErrorTest(unittest.TestCase):
 
     def test_empty_argument_is_visible(self):
         self.assert_usage_error(
-            ("",), "uso: gvsh", "gvsh: error de uso: orden no reconocida: '' (hay: check, space, needs)", LANG="es_ES"
+            ("",), "uso: gvsh", "gvsh: error de uso: orden no reconocida: '' (hay: check, space, needs, measure)", LANG="es_ES"
         )
         self.assert_usage_error(
             ("check", "", "a b"), "usage: gvsh check", "gvsh: error: unrecognized arguments: '' 'a b'"
@@ -304,9 +306,82 @@ class NeedsTest(unittest.TestCase):
                 self.assertIn("unrecognized arguments: galivelop-watch", err)
 
 
+class MeasureTest(unittest.TestCase):
+    HISTORY = ".local/state/gvsh/measures.jsonl"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        # The history is read from the home the platform tells, so this one is a real folder.
+        self.home = Path(folder.name)
+        self.platform = mock.Mock()
+        self.platform.home.return_value = folder.name
+
+    def measure(self, *argv):
+        with mock.patch("gvsh.cli.detect", return_value=self.platform):
+            return run("measure", *argv)
+
+    def test_nothing_is_created(self):
+        for argv in ((), ("--json",)):
+            with self.subTest(argv=argv):
+                code, out, err = self.measure(*argv, "--lang", "en")
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn("galivelop-ade", out)
+                self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_json_is_not_translated(self):
+        schema = json.loads((SRC / "gvsh" / "schemas" / "gvsh.measure.0.schema.json").read_text(encoding="utf-8"))
+        documents = [json.loads(self.measure("--json", "--lang", language)[1]) for language in ("es", "en")]
+        for document in documents:
+            self.assertEqual(list(problems(document, schema, schema)), [])
+            self.assertEqual((document["kind"], document["attempt"]), ("gvsh.measure/0", None))
+            del document["at"]
+        self.assertEqual(*documents)
+
+    def test_text(self):
+        self.assertIn("Con carga y sin medir: galivelop-ade, ", self.measure("--lang", "es")[1])
+        self.assertIn("With a heavy task and not measured: galivelop-ade, ", self.measure("--lang", "en")[1])
+
+    def test_an_unreadable_line_is_said(self):
+        history = self.home / self.HISTORY
+        history.parent.mkdir(parents=True)
+        history.write_text("nonsense\n")
+        code, out, err = self.measure("--lang", "en")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Lines of the history that could not be read: 1", out)
+        self.assertEqual(history.read_text(), "nonsense\n")
+
+    def test_a_folder_in_place_of_the_history(self):
+        (self.home / self.HISTORY).mkdir(parents=True)
+        for argv in ((), ("--json",)):
+            with self.subTest(argv=argv):
+                code, out, err = self.measure(*argv, "--lang", "en")
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("could not be read: ~/.local/state/gvsh/measures.jsonl (failed)", err)
+                self.assertNotIn("Traceback", err)
+
+    def test_history_denied(self):
+        with mock.patch("gvsh.workloads.history.Path.read_bytes", side_effect=PermissionError(13, "denied")):
+            code, out, err = self.measure("--lang", "es")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no se pudo leer el historial", err)
+        self.assertIn("(sin permiso)", err)
+
+    def test_no_home(self):
+        self.platform.home.side_effect = ReadError("HOME", Reason.MISSING)
+        code, out, err = self.measure("--lang", "en")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("HOME (does not exist)", err)
+
+    def test_no_repo_yet(self):
+        code, _, err = self.measure("galivelop-ade", "--lang", "en")
+        self.assertEqual(code, 2)
+        self.assertIn("unrecognized arguments: galivelop-ade", err)
+
+
 class InterruptTest(unittest.TestCase):
     def test_ctrl_c(self):
-        for command in ("check", "space", "needs"):
+        for command in ("check", "space", "needs", "measure"):
             with self.subTest(command), mock.patch("gvsh.cli.detect", side_effect=KeyboardInterrupt):
                 self.assertEqual(run(command), (130, "", ""))
 
@@ -353,6 +428,12 @@ class SmokeTest(unittest.TestCase):
         document = json.loads(done.stdout)
         self.assertEqual(document["kind"], "gvsh.need/0")
         self.assertTrue(document["repos"])
+
+    def test_measure_on_the_real_machine(self):
+        environ = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
+        done = self.run_process("measure", "--json", PYTHONIOENCODING="ascii", **environ)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(json.loads(done.stdout)["kind"], "gvsh.measure/0")
 
     def test_output_without_accents(self):
         done = self.run_process(GVSH_LANG="es", PYTHONIOENCODING="ascii")

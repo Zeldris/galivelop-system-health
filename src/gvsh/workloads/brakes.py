@@ -159,6 +159,21 @@ def _shares(run: Run, thresholds: Thresholds) -> Iterator[Brake | Unjudged]:
         yield Brake(Bottleneck.GPU, Figure.BUSY, run.gpus[card], thresholds.gpu_mean_percent, card)
 
 
+def full_before(run: Run, thresholds: Thresholds) -> tuple[Brake, ...]:
+    """`/tmp` and the disks that already had less room than the threshold at the start, whether they went down later
+    or not: `value` is what was free then. Of one whose start is not known nothing is said.
+    """
+    rooms = [(Bottleneck.TMP, None, run.tmp), *((Bottleneck.DISK, target, room) for target, room in run.disks.items())]
+    found = []
+    for bottleneck, subject, room in rooms:
+        if room is None or room.start_free is None:
+            continue
+        short = _free(bottleneck, room.total, room.start_free, thresholds.room_free_percent, subject)
+        if isinstance(short, Brake):
+            found.append(short)
+    return tuple(found)
+
+
 def judge(run: Run, thresholds: Thresholds) -> Judgement:
     """The bottlenecks of a run, strongest first, and what could not be judged."""
     brakes: list[Brake] = []

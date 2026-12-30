@@ -23,6 +23,7 @@ from gvsh.workloads import (
     Workload,
     baseline,
     from_data,
+    full_before,
     judge,
     load_catalog,
     load_thresholds,
@@ -67,6 +68,37 @@ def brakes(**given):
 
 def unjudged(**given):
     return list(judge(run(**given), THRESHOLDS).unjudged)
+
+
+class FullBeforeTest(unittest.TestCase):
+    def found(self, **given):
+        return [(b.bottleneck, b.subject, b.value) for b in full_before(run(**given), THRESHOLDS)]
+
+    def test_short_of_room_without_going_down(self):
+        full = Room(1000, 10, 10)
+        given = dict(disks={"/home": full, "/var": Room(1000, 30, 40)}, tmp=full)
+        self.assertEqual(
+            self.found(**given),
+            [(Bottleneck.TMP, None, 1), (Bottleneck.DISK, "/home", 1), (Bottleneck.DISK, "/var", 3)],
+        )
+        self.assertEqual(brakes(**given), [])
+
+    def test_what_the_run_filled_is_a_brake_and_not_this(self):
+        filled = Room(1000, 500, 10)
+        self.assertEqual(self.found(disks={"/home": filled}, tmp=filled), [])
+
+    def test_full_at_the_start_and_then_down(self):
+        disks = {"/home": Room(1000, 10, 6), "/var": Room(1000, 500, 1), "/mnt": Room(1000, 20, 19)}
+        self.assertEqual(
+            self.found(disks=disks, tmp=Room(1000, 500, 10)),
+            [(Bottleneck.DISK, "/home", 1), (Bottleneck.DISK, "/mnt", 2)],
+        )
+
+    def test_what_is_not_known(self):
+        for room in (Room(1000, None, 10), Room(0, 0, 0), Room(1000, 500, 500)):
+            with self.subTest(room=room):
+                self.assertEqual(self.found(disks={"/home": room}, tmp=room), [])
+        self.assertEqual(self.found(disks={}, tmp=None), [])
 
 
 def entry(**workload):
