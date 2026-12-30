@@ -381,6 +381,18 @@ class ThresholdsTest(unittest.TestCase):
 
 
 class JudgeTest(unittest.TestCase):
+    def test_an_unknown_start_is_not_judged_when_it_is_short(self):
+        for bottleneck, given, subject in (
+            (Bottleneck.TMP, {"tmp": Room(1000, None, 1)}, None),
+            (Bottleneck.DISK, {"disks": {"/a": Room(1000, None, 1)}}, "/a"),
+        ):
+            with self.subTest(bottleneck=bottleneck):
+                found = judge(run(**given), THRESHOLDS)
+                self.assertEqual(found.brakes, ())
+                self.assertEqual(found.unjudged, (Unjudged(bottleneck, Figure.FREE, subject),))
+                self.assertEqual(from_data(to_data(run(**given))), run(**given))
+        self.assertEqual(judge(run(tmp=Room(1000, None, 500)), THRESHOLDS), ((), ()))
+
     def test_a_place_that_was_full_and_did_not_fill_is_not_blamed(self):
         for given in ({"tmp": Room(1000, 1, 1)}, {"disks": {"/home": Room(1000, 1, 1)}}):
             with self.subTest(**given):

@@ -76,8 +76,8 @@ def _mapping(read: Callable) -> Callable:
 
 
 def _room(value: object, what: str) -> Room:
-    data = _object(value, Room, what)
-    return Room(**{key: _whole(item, f"{what}: {key}") for key, item in data.items()})
+    readers = {"total": _whole, "start_free": _optional(_whole), "least_free": _whole}
+    return Room(**{key: readers[key](item, f"{what}: {key}") for key, item in _object(value, Room, what).items()})
 
 
 def _heat(value: object, what: str) -> Heat:
