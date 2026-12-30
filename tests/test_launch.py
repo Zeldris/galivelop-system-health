@@ -332,6 +332,7 @@ class RunTest(LaunchCase):
                 if self.asked < 5:
                     return gvrun_status()
                 if self.asked == 5:
+                    wait_until(case.started)
                     (case.folder / "looked").touch()
                     wait_until(lambda: not alive(case.started()[0]))
                     # What waits for the command has yet to tell it.
