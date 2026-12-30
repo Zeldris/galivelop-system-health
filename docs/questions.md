@@ -137,3 +137,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: 1: «sin carga pesada» cuenta como cerrado
 - Answer: ok
 - Answered: 2026-12-29
+
+## Q-16
+- Refs: SH-14
+- Status: open
+- Asked: 2026-12-30
+- Question: Petición P-n4kfc5 de galivelop-brain: que gvsh limpie los temporales de /tmp y /var/tmp de toda la máquina (scratchpads de Claude, restos de tempfile y gw-*) con 2 días sin cambios y sin procesos que los usen, avisando y sin borrar si hay trabajo de git dentro. a) aceptar para 0.2; b) aceptar y adelantar SH-14 a justo después de SH-42; c) rechazar
+- Recommendation: a. Aceptarla para 0.2, dentro de SH-14, y decir en el hilo que va para largo, para que el arreglo provisional de GVTerm siga adelante
