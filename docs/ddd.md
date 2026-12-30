@@ -205,9 +205,10 @@ si la hay.
 - **Uso:** `gvsh measure <repo> [--value NOMBRE=VALOR]… [--folder CARPETA] [--limit MINUTOS] [--json]`. `--value` da lo que
   pide el catálogo (`values`); sin `--limit`, 60 minutos. Estas opciones sin repo son un error de uso.
 - **Carpeta:** la de `--folder`; si no, el clon donde se está; si no, los clones que hay a su lado. Su `origin` tiene que ser el
-  del repo. Con varios que valen no se elige: se dicen y se pide `--folder`.
-- **Permiso:** antes de lanzar enseña las órdenes (también las de `before`), la carpeta, el turno, el tiempo máximo, lo que
-  cambia fuera de lo normal y los avisos. Lee la respuesta de la entrada estándar; sin respuesta, es que no. No hay opción
+  del repo. Con varios que valen no se elige: se dicen y se pide `--folder`. Si no se sabe de quién es la carpeta donde se está,
+  o la dada, tampoco se busca otra: se dice y no se mide.
+- **Permiso:** antes de lanzar enseña las órdenes (también las de `before`), la carpeta con su `origin` sin credenciales, lo
+  que no se pudo mirar a su lado, el turno, el tiempo máximo, lo que cambia fuera de lo normal y los avisos. Lee la respuesta de la entrada estándar; sin respuesta, es que no. No hay opción
   para saltárselo. Con `--json`, lo que enseña y la pregunta van por la salida de errores.
 - **Resultado:** toda medida se guarda, también la que falla o se corta por tiempo, que no vale como partida. Dice el freno, lo
   que no se pudo leer o juzgar, dónde quedó la salida y, si la carga falló, si un disco o `/tmp` ya estaban llenos antes.
