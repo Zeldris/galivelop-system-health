@@ -58,6 +58,14 @@ class NotMeasured(Exception):
         self.left: Path | None = None
 
 
+class Interrupted(KeyboardInterrupt):
+    """An interruption once there was an `{out}` folder; `left` is that folder if it could not be deleted."""
+
+    def __init__(self, *arguments: object, left: Path | None = None) -> None:
+        super().__init__(*arguments)
+        self.left = left
+
+
 class _NotLaunched(Exception):
     """Its argument is the OSError: apart, so that one of a look does not pass for it."""
 
@@ -113,12 +121,17 @@ def launch(
     turns_seconds: float = TURNS_SECONDS,
     interrupt_seconds: float = INTERRUPT_SECONDS,
     grace_seconds: float = GRACE_SECONDS,
+    save: Callable[[Run], None] = lambda run: None,
+    stopping: Callable[[], None] = lambda: None,
 ) -> Outcome:
-    """Runs the workload of `repo` in `folder`; `limit` are the seconds that it, and each `before`, may take.
+    """Runs the workload of `repo` in `folder`; `limit` are the seconds that it, and each `before`, may take. `save`
+    gets the run once `{out}` is deleted: a signal waits until both are done. `stopping` is called when a command has
+    been told to end, which may take the two graces; it must not block, as they start when it returns.
 
     Raises NotMeasured, ValueError for what the caller gave wrong, ReadError if the home cannot be told and OSError if
-    the cache, the `{out}` folder or the log cannot be made. gvrun answers 75, 125 and 126 with its own reasons: a
-    command with a turn of gvsh that ends with one of them looks the same and is not measured either.
+    the cache, the `{out}` folder or the log cannot be made. A KeyboardInterrupt comes as Interrupted. gvrun answers
+    75, 125 and 126 with its own reasons: a command with a turn of gvsh that ends with one of them looks the same and
+    is not measured either.
 
     Call it from the main thread, the only one that may set signal handlers: from another, a signal that arrives
     during a launch may leave the command running, and with SIGCHLD ignored no exit code can be read.
@@ -148,7 +161,7 @@ def launch(
             environment[workload.config.variable] = str(_make_config(workload, folder, out))
         log, output = _open_log(home, repo.name)
         with output:
-            _run_before(workload, folder, environment, output, log, limit, graces)
+            _run_before(workload, folder, environment, output, log, limit, graces, stopping)
             app = APP if workload.turn else None
             sampler = Sampler(platform, own, app)
             sampler.start()
@@ -166,7 +179,7 @@ def launch(
             began = time.monotonic()
             try:
                 code, ended, timed_out = _run(
-                    command, folder, environment, output, began + limit, graces, bool(workload.turn), looks
+                    command, folder, environment, output, began + limit, graces, stopping, bool(workload.turn), looks
                 )
             except _NotLaunched as failure:
                 error = failure.args[0]
@@ -183,29 +196,36 @@ def launch(
                 reason = {75: Obstacle.BUSY, 125: Obstacle.GVRUN, 126: Obstacle.NOT_RUNNABLE}.get(code)
                 if reason is not None:
                     raise NotMeasured(reason, f"exit {code}", log)
-            sampler.finish()
-        run = Run(
-            repo=repo.name,
-            start=start,
-            seconds=ended - began,
-            exit_code=code,
-            timed_out=timed_out,
-            fresh=workload.fresh,
-            values=dict(values),
-            **sampler.figures(),
-        )
-    except NotMeasured as error:
-        error.left = _delete(out)
-        raise
-    except BaseException:
-        _delete(out)
-        raise
-    try:
-        left = _delete(out)
-    except KeyboardInterrupt:
-        # The measure is done: it is worth more than the folder.
+            # The measure is done: no signal may lose it.
+            with _signals_postponed():
+                sampler.finish()
+                run = Run(
+                    repo=repo.name,
+                    start=start,
+                    seconds=ended - began,
+                    exit_code=code,
+                    timed_out=timed_out,
+                    fresh=workload.fresh,
+                    values=dict(values),
+                    **sampler.figures(),
+                )
+                # First the space: `{out}` may have filled the disk of the history.
+                _delete(out)
+                save(run)
+    except BaseException as error:
+        interruption = error if isinstance(error, KeyboardInterrupt) else None
+        try:
+            with _signals_postponed():
+                _delete(out)
+        except KeyboardInterrupt as late:
+            interruption = interruption or late
         left = _left(out)
-    return Outcome(run, log, left)
+        if interruption is not None:
+            raise Interrupted(*interruption.args, left=left) from error
+        if isinstance(error, NotMeasured):
+            error.left = left
+        raise
+    return Outcome(run, log, _left(out))
 
 
 def _check_turns(platform: Platform, own: tuple[str, ...], log: Path | None = None) -> None:
@@ -248,10 +268,11 @@ def _open_log(home: Path, repo: str):
     return path, open(descriptor, "wb")
 
 
-def _run_before(workload, folder, environment, output, log, limit, graces) -> None:
+def _run_before(workload, folder, environment, output, log, limit, graces, stopping) -> None:
     for command in workload.before:
         try:
-            code, _, timed_out = _run(command, folder, environment, output, time.monotonic() + limit, graces)
+            deadline = time.monotonic() + limit
+            code, _, timed_out = _run(command, folder, environment, output, deadline, graces, stopping)
         except _NotLaunched as failure:
             raise NotMeasured(Obstacle.BEFORE, str(failure), log) from None
         if code is None:
@@ -268,6 +289,7 @@ def _run(
     output,
     deadline: float,
     graces: tuple[float, float],
+    stopping: Callable[[], None],
     held: bool = False,
     looks: Sequence[tuple[Callable, float, float]] = (),
 ) -> tuple[int | None, float, bool]:
@@ -324,7 +346,7 @@ def _run(
         finally:
             try:
                 if stop:
-                    _stop(process.pid, held, graces)
+                    _stop(process.pid, held, graces, stopping)
             finally:
                 code = _reap(process)
         ended.wait()
@@ -399,9 +421,10 @@ def _reap(process: subprocess.Popen) -> int | None:
 _Who = tuple[int, int]
 
 
-def _stop(leader: int, held: bool, graces: tuple[float, float]) -> None:
+def _stop(leader: int, held: bool, graces: tuple[float, float], stopping: Callable[[], None]) -> None:
     """Ends the group of `leader`, not reaped yet, and what descends from it: SIGINT to the group, for which some only
-    clean up; SIGTERM to all; and SIGKILL to what is left, at once if the wait is interrupted.
+    clean up, and then `stopping` is called; SIGTERM to all; and SIGKILL to what is left, at once if the wait is
+    interrupted.
 
     What no longer descends from it, such as a container, is not touched.
     """
@@ -417,6 +440,8 @@ def _stop(leader: int, held: bool, graces: tuple[float, float]) -> None:
                 targets = {who for who in targets if who[0] != leader}
             for who in targets:
                 _signal(who, number)
+            if number == signal.SIGINT:
+                stopping()
             deadline = time.monotonic() + grace
             while time.monotonic() < deadline:
                 group, others = _family(leader, noted)
@@ -481,11 +506,10 @@ def _signal(who: _Who, number: int) -> None:
         os.close(descriptor)
 
 
-def _delete(out: Path) -> Path | None:
-    """Deletes the `{out}` folder; gives it if something of it is left."""
+def _delete(out: Path) -> None:
     shutil.rmtree(out, ignore_errors=True)
-    return _left(out)
 
 
 def _left(out: Path) -> Path | None:
+    """The `{out}` folder, if something of it is left."""
     return out if os.path.lexists(out) else None

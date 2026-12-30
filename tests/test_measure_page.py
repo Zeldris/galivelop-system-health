@@ -12,6 +12,8 @@ from gvsh.workloads import (
     Heat,
     NoWorkload,
     Obstacle,
+    Problem,
+    Refusal,
     Room,
     Stored,
     Unread,
@@ -174,6 +176,8 @@ class PageTest(unittest.TestCase):
             texts = Texts(language)
             for key, codes in (
                 ("obstacle", Obstacle),
+                ("problem", Problem),
+                ("refusal", Refusal),
                 ("none", NoWorkload),
                 ("bottleneck", Bottleneck),
                 ("lacks", Figure),
@@ -181,7 +185,7 @@ class PageTest(unittest.TestCase):
             ):
                 for code in codes:
                     with self.subTest(language=language, key=key, code=code.value):
-                        self.assertTrue(texts(f"measure.{key}.{code.value}"))
+                        self.assertTrue(texts(f"measure.{key}.{code.value}", folders="", repo="", other=""))
             for figure in Figure:
                 self.assertIn("7", texts(f"measure.figure.{figure.value}", value="7", threshold="9"))
             for key in ("over", "free_before"):

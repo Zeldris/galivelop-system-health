@@ -12,6 +12,9 @@ from gvsh.workloads import (
     Heat,
     NotMeasured,
     Obstacle,
+    Problem,
+    Refusal,
+    Refused,
     Room,
     Stored,
     Unread,
@@ -97,8 +100,15 @@ class DocumentTest(unittest.TestCase):
         self.assertEqual(found["attempt"]["not_measured"], {"reason": "before", "detail": "cmd \\xff: exit 1"})
         self.assertEqual(
             SCHEMA["properties"]["attempt"]["properties"]["not_measured"]["properties"]["reason"]["enum"],
-            [obstacle.value for obstacle in Obstacle],
+            [code.value for codes in (Obstacle, Problem, Refusal) for code in codes],
         )
+
+    def test_no_folder_or_no_yes(self):
+        for reason, detail in ((Problem.SEVERAL, "/a\udcff, /b"), (Refusal.DECLINED, None)):
+            with self.subTest(reason=reason.value):
+                found = self.build(repos=[ADE], runs=[], attempt=Attempt(not_measured=Refused(reason, detail)))
+                shown = detail and "/a\\xff, /b"
+                self.assertEqual(found["attempt"]["not_measured"], {"reason": reason.value, "detail": shown})
 
     def test_unreadable_lines(self):
         self.assertEqual(self.build(unreadable=(2, 5))["unreadable"], [2, 5])
