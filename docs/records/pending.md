@@ -64,6 +64,12 @@
 - Monograma de este proyecto (GV/SH) ya hecho, para usarlo donde el repo muestre el suyo y en el frente (SH-36): `galivelop-video-generator`, commit 8531993, `docs/research/monogramas/galivelop-system-health.svg` (SVG 128×128). Lo trae el Aviso `A-cseyfe`.
 - (2026-12-30) SH-42, leve: `record.from_data` no mira los rangos de una línea dañada del historial: un `memory_least` de 10^400 corta `gvsh measure` con `OverflowError` en `brakes._free`, y unos `seconds: -5` pasan por buenos y rompen el esquema.
 - (2026-12-30) SH-42, leve: `gvsh.measure.0.schema.json` repite las listas de `room`, `bottleneck` y `figure`, y solo `Obstacle` se compara con el código en un test; `tests/schemas.py` no mira `additionalProperties` cuando es un esquema.
+- (2026-12-30) SH-42, leve: un clon con `core.worktree` a otra carpeta vale para `find` por la del `.git`, y git trabaja en la otra. Resolverlo desde la carpeta de git y, si no es la propia, no darlo por bueno (`workloads/checkout.py`).
+- (2026-12-30) SH-42, leve: en `clones._address`, `#` y `?` se cortan también en rutas locales y `file://`, donde git los toma tal cual: `file:///srv/c#/tool` da el nombre `c`. No separarlos sin esquema de red.
+- (2026-12-30) SH-42, leve: direcciones mal escritas que aún enseñan la contraseña en `Checkout.origin`: `https//u:P@host/…`, `//u:P@host/…`, `https://tok/en#x@host`, y `git@host:a@b/tool` enseña `b/tool`. Darlas por no entendidas (`clones._address`).
+- (2026-12-30) SH-42, leve: `clones._guess` puede dar un trozo de la contraseña como nombre en `gvsh space` con `https://u:pa/ss#w@host/…` sin comillas, que git corta en `#`. Vacío si el host no es válido y no hay `@`.
+- (2026-12-30) SH-42, leve: en `gvsh space`, los worktrees de un `tool/.bare` sin `origin` salen como `.bare`, y dos proyectos así comparten dueño. Si el nombre empieza por punto, usar el de la carpeta que lo contiene (`areas/walk.py`).
+- (2026-12-30) SH-42, leve: la forma `[git@host:22]:tool` (scp con puerto) da el nombre `22]:tool`. Quitar los corchetes de fuera antes de separar el usuario (`clones._address`).
 
 ## Decidido
 

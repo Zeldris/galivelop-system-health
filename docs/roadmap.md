@@ -43,7 +43,7 @@ Sin código y sin publicar.
 | SH-11 | Remedios, planes y recibos: `plan`, `apply`, `undo` | pendiente |
 | SH-12 | Permisos `auto`, `ask`, `root` y `guided`, con los cinco puntos del beneficio seguro | pendiente |
 | SH-13 | Cuaderno de root generado por `gvsh` y `gvsh root`, que sustituye a [`docs/sudo.md`](sudo.md) | pendiente |
-| SH-14 | Limpieza de lo regenerable: compilaciones, cachés, `/tmp`, imágenes de contenedor sin uso | pendiente |
+| SH-14 | Limpieza de lo regenerable: compilaciones, cachés, `/tmp` y `/var/tmp`, imágenes de contenedor sin uso. Cumple la Petición `P-n4kfc5` (aceptada el 2026-12-30): lo que esté 2 días sin cambios y sin procesos que lo usen, nunca si hay trabajo de git dentro, con aviso antes de llegar a la cuota y una orden que enseña lo que borraría | pendiente |
 | SH-19 | Procesos parados: detectarlos, cerrarlos y pedir por `gvsd` que paren los que trabajan | pendiente |
 | SH-15 | Petición a GVTerm por `gvsd` para que retire su limpieza | pendiente |
 
