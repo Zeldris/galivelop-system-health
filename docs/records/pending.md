@@ -62,6 +62,8 @@
 - (2026-12-30) `test_nothing_outlives_the_main_process` (`tests/test_areas.py`) falló una vez con «a process is still there» y pasó al repetirlo: parece depender de la carga de la máquina. Mirarlo si se repite.
 - (2026-12-30) La cuota de `/tmp`, que comparten todas las sesiones, tumbó el check de una subida (`Errno 122`, 16 tests). Mientras esté casi lleno, subir con `TMPDIR` en una carpeta propia de `/dev/shm` y borrarla después; bajo `/home` no vale, porque `test_places_of_the_catalog_under_a_network_share` (`tests/test_survey.py`) prohíbe leer ahí y falla. Leve: que ese test no dependa de dónde estén los temporales.
 - Monograma de este proyecto (GV/SH) ya hecho, para usarlo donde el repo muestre el suyo y en el frente (SH-36): `galivelop-video-generator`, commit 8531993, `docs/research/monogramas/galivelop-system-health.svg` (SVG 128×128). Lo trae el Aviso `A-cseyfe`.
+- (2026-12-30) SH-42, leve: `record.from_data` no mira los rangos de una línea dañada del historial: un `memory_least` de 10^400 corta `gvsh measure` con `OverflowError` en `brakes._free`, y unos `seconds: -5` pasan por buenos y rompen el esquema.
+- (2026-12-30) SH-42, leve: `gvsh.measure.0.schema.json` repite las listas de `room`, `bottleneck` y `figure`, y solo `Obstacle` se compara con el código en un test; `tests/schemas.py` no mira `additionalProperties` cuando es un esquema.
 
 ## Decidido
 
