@@ -4,7 +4,10 @@ import json
 import os
 import signal
 import stat
+import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime
@@ -13,16 +16,56 @@ from unittest import mock
 
 from gvsh.platforms import ReadError, Reason
 from gvsh.workloads import Config, NotMeasured, Obstacle, Repo, Workload, fill, launch
+from gvsh.workloads.launch import _family, _look_up, _signal
 from tests.machines import gvrun_status
 from tests.test_sampling import Machine, memory
 
-# Writes its arguments and runs what follows `--`, as `gvrun hold` does.
-FAKE_GVRUN = """#!/bin/sh
-printf '%s\\n' "$@" > "$GVRUN_ARGS"
-while [ "$1" != "--" ]; do shift; done
-shift
-exec "$@"
+# Writes its arguments, runs what follows `--` and forwards to it the signals it gets, as `gvrun hold` does. With
+# GVRUN_ALONE it waits for a signal instead of running it.
+FAKE_GVRUN = f"""#!{sys.executable} -ISB
+import os, signal, subprocess, sys, time
+
+FORWARD = {{signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT}}
+TAKEN = FORWARD | {{signal.SIGCHLD}}
+before = signal.pthread_sigmask(signal.SIG_BLOCK, TAKEN)
+with open(os.environ["GVRUN_ARGS"], "w") as file:
+    print(*sys.argv[1:], sep="\\n", file=file)
+if "GVRUN_ALONE" in os.environ:
+    with open("pids", "w") as file:
+        print(os.getpid(), file=file)
+    sys.exit(128 + signal.sigwait(FORWARD))
+order = sys.argv[sys.argv.index("--") + 1:]
+try:
+    child = subprocess.Popen(order, preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, before))
+except FileNotFoundError:
+    sys.exit(127)
+while child.poll() is None:
+    info = signal.sigtimedwait(TAKEN, 1.0)
+    if info and info.si_signo != signal.SIGCHLD:
+        # Two equal signals at once would count as one.
+        time.sleep(0.2)
+        child.send_signal(info.si_signo)
+sys.exit(128 - child.returncode if child.returncode < 0 else child.returncode)
 """
+
+# Notes each signal it gets, and ends half a second after the first.
+COUNTER = """
+import os, signal
+SIGNALS = {signal.SIGINT, signal.SIGTERM}
+signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+with open("pids", "w") as file:
+    print(os.getpid(), file=file)
+got = [signal.sigwait(SIGNALS)]
+while info := signal.sigtimedwait(SIGNALS, 0.5):
+    got.append(info.si_signo)
+with open("got", "w") as file:
+    print(*map(int, got), file=file)
+"""
+
+
+def elsewhere(script):
+    """Shell code that runs the script in a session of its own, once it has written its number."""
+    return f"setsid sh -c 'echo $$ >> pids; {script}'"
 
 
 def sh(script):
@@ -90,10 +133,34 @@ class LaunchCase(unittest.TestCase):
         self.pids = self.folder / "pids"
         self.addCleanup(self.end_processes)
 
+        # A runner in the background has it ignored, and what it launches would too.
+        self.handle(signal.SIGINT, signal.default_int_handler)
+
+    def handle(self, number, handler):
+        self.addCleanup(signal.signal, number, signal.signal(number, handler))
+
     def end_processes(self):
-        for pid in self.started():
-            if alive(pid):
-                os.kill(pid, signal.SIGKILL)
+        """Kills whatever runs in the folder, which only what the test launched does."""
+
+        def running():
+            found = []
+            for path in Path("/proc").glob("[0-9]*"):
+                try:
+                    if os.readlink(path / "cwd") == str(self.folder):
+                        found.append(int(path.name))
+                except OSError:
+                    pass
+            return found
+
+        def ended():
+            for pid in running():
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            return not running()
+
+        wait_until(ended)
 
     def started(self):
         return [int(word) for word in self.pids.read_text().split()] if self.pids.exists() else []
@@ -101,7 +168,7 @@ class LaunchCase(unittest.TestCase):
     def machine(self, **answers):
         return Machine(home=str(self.home), **answers)
 
-    def launch(self, command, platform=None, values={}, limit=30.0, repo="example", **fields):
+    def launch(self, command, platform=None, values={}, limit=30.0, repo="example", graces=(0.5, 0.5), **fields):
         fields.setdefault("own_turn", () if "turn" in fields else ("gpu",))
         workload = Workload(command, values=tuple(values), **fields)
         return launch(
@@ -112,8 +179,31 @@ class LaunchCase(unittest.TestCase):
             limit=limit,
             look_seconds=0.05,
             turns_seconds=0.05,
-            grace_seconds=1.0,
+            interrupt_seconds=graces[0],
+            grace_seconds=graces[1],
         )
+
+    def launch_to_the_limit(self, command, ready=1, **given):
+        """The limit is over when it starts to count, which is not until that many numbers are in `pids`."""
+        real = subprocess.Popen
+
+        def popen(*arguments, **options):
+            process = real(*arguments, **options)
+            try:
+                wait_until(lambda: len(self.started()) == ready)
+            except BaseException:
+                process.kill()
+                process.wait()
+                raise
+            return process
+
+        with mock.patch("subprocess.Popen", popen):
+            return self.launch(command, limit=0.001, **given)
+
+    def assert_ended(self, count):
+        self.assertEqual(len(self.started()), count)
+        for pid in self.started():
+            wait_until(lambda: not alive(pid))
 
     def refused(self, reason, command, **given):
         with self.assertRaises(NotMeasured) as raised:
@@ -192,8 +282,8 @@ class RunTest(LaunchCase):
 
             def output(self, *_):
                 self.asked += 1
-                # The third time is the first look at the turns during the run.
-                if self.asked == 3:
+                # The fourth time is the first look at the turns during the run.
+                if self.asked == 4:
                     looking.touch()
                     time.sleep(3)
                 return gvrun_status()
@@ -210,15 +300,49 @@ class RunTest(LaunchCase):
 
             def output(self, *_):
                 self.asked += 1
-                if self.asked > 3:
+                # At the second look during the run, the first one has counted.
+                if self.asked > 4:
                     looked.touch()
-                return gvrun_status()
+                return self.during if self.asked > 3 else gvrun_status()
 
-        outcome = self.launch(sh("while [ ! -e looked ]; do sleep 0.02; done"), Watched(home=str(self.home)))
-        self.assertIs(outcome.run.alone, True)
+        script = sh("while [ ! -e looked ]; do sleep 0.02; done")
+        cases = (
+            ({"own_turn": ("gpu",)}, gvrun_status(gpu="any"), True),
+            ({"turn": ("cpu",)}, gvrun_status(cpu=("gvsh", None)), True),
+            ({"turn": ("cpu",)}, gvrun_status(cpu=("other", None)), False),
+            ({"turn": ("cpu",)}, gvrun_status(cpu=("gvsh", None), gpu="other"), False),
+        )
+        for turn, during, alone in cases:
+            with self.subTest(turn=turn, alone=alone):
+                looked.unlink(missing_ok=True)
+                platform = Watched(home=str(self.home))
+                platform.during = during
+                self.assertIs(self.launch(script, platform, **turn).run.alone, alone)
+
+    def test_the_code_with_sigchld_ignored(self):
+        self.handle(signal.SIGCHLD, signal.SIG_IGN)
+        self.assertEqual(self.launch(sh("exit 101")).run.exit_code, 101)
+        self.assertEqual(signal.getsignal(signal.SIGCHLD), signal.SIG_IGN)
+
+    def test_a_code_that_cannot_be_read_is_not_a_measure(self):
+        self.handle(signal.SIGCHLD, signal.SIG_IGN)
+        found = []
+
+        def refused():
+            for given in ({}, {"before": (("true",),)}):
+                try:
+                    found.append(self.launch(("true",), **given))
+                except NotMeasured as error:
+                    found.append(error.reason)
+
+        # Out of the main thread SIGCHLD cannot be changed.
+        thread = threading.Thread(target=refused)
+        thread.start()
+        thread.join()
+        self.assertEqual(found, [Obstacle.CODE_UNKNOWN] * 2)
 
     def test_what_runs_on_after_a_normal_end_stays(self):
-        self.launch(sh("sleep 60 & echo $! > pids"))
+        self.launch(sh("sleep 60 & echo $! > pids"), graces=(0, 0))
         self.assertTrue(alive(self.started()[0]))
 
     def test_what_cannot_be_deleted_is_told(self):
@@ -227,6 +351,35 @@ class RunTest(LaunchCase):
         outcome = self.launch(sh('mkdir "{out}/locked" && touch "{out}/locked/x" && chmod 500 "{out}/locked"'))
         self.addCleanup(lambda: (outcome.left / "locked").chmod(0o700))
         self.assertEqual(self.left_in_cache(), [outcome.left])
+
+    def test_what_cannot_be_deleted_is_told_without_a_measure(self):
+        if os.geteuid() == 0:
+            self.skipTest("root deletes it all")
+        script = 'mkdir "{out}/locked" && touch "{out}/locked/x" && chmod 500 "{out}/locked"; exit 75'
+        with self.assertRaises(NotMeasured) as raised:
+            self.launch(sh(script), turn=("cpu",))
+        left = raised.exception.left
+        self.addCleanup(lambda: (left / "locked").chmod(0o700))
+        self.assertEqual(self.left_in_cache(), [left])
+
+    def test_an_interruption_of_the_deletion_keeps_the_measure(self):
+        with mock.patch("shutil.rmtree", side_effect=KeyboardInterrupt):
+            outcome = self.launch(sh("exit 3"))
+        self.assertEqual(outcome.run.exit_code, 3)
+        self.assertEqual(self.left_in_cache(), [outcome.left])
+
+    def test_an_old_log_becomes_private_and_a_link_is_refused(self):
+        log = self.launch(("true",)).log
+        log.chmod(0o644)
+        log.parent.chmod(0o755)
+        self.launch(("true",))
+        self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (log, log.parent)], [0o600, 0o700])
+        log.unlink()
+        log.symlink_to(self.home / "elsewhere")
+        with self.assertRaisesRegex(OSError, "example.log"):
+            self.launch(("true",))
+        self.assertFalse((self.home / "elsewhere").exists())
+        self.assertEqual(self.left_in_cache(), [])
 
 
 class RefusalTest(LaunchCase):
@@ -237,6 +390,9 @@ class RefusalTest(LaunchCase):
         for name in ("..", "a/b", ""):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "not a repo name"):
                 self.launch(("true",), repo=name)
+        for limit in (0, -1, float("inf"), float("nan"), 1e300):
+            with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "not a limit"):
+                self.launch(("true",), limit=limit)
         self.assertFalse((self.home / ".local").exists())
 
     def test_no_folder(self):
@@ -271,15 +427,24 @@ class RefusalTest(LaunchCase):
         self.assertTrue((self.folder / "prepared").exists())
         self.assertFalse((self.folder / "ran").exists())
 
-    def test_before_fails_or_takes_too_long(self):
-        cases = {"exit 3": (sh("exit 3"), 30.0), "over the limit": (sh("echo $$ > pids; sleep 60"), 1.5),
-                 "No such file": (("gvsh-no-such-program",), 30.0)}
-        for detail, (command, limit) in cases.items():
-            with self.subTest(detail):
-                error = self.refused(Obstacle.BEFORE, sh("touch ran"), before=(command,), limit=limit)
-                self.assertIn(detail, error.detail)
+    def test_taken_just_before_the_launch(self):
+        platform = self.machine(output=[gvrun_status(), gvrun_status(), gvrun_status(gpu="other")])
+        self.refused(Obstacle.BUSY, sh("touch ran"), platform=platform, turn=("cpu",))
         self.assertFalse((self.folder / "ran").exists())
-        self.assertFalse(alive(self.started()[0]))
+
+    def test_before_fails(self):
+        for detail, command in {"exit 3": sh("exit 3"), "No such file": ("gvsh-no-such-program",)}.items():
+            with self.subTest(detail):
+                self.assertIn(detail, self.refused(Obstacle.BEFORE, sh("touch ran"), before=(command,)).detail)
+        self.assertFalse((self.folder / "ran").exists())
+
+    def test_before_takes_too_long(self):
+        with self.assertRaises(NotMeasured) as raised:
+            self.launch_to_the_limit(sh("touch ran"), before=(sh("echo $$ > pids; exec sleep 60"),))
+        self.assertIs(raised.exception.reason, Obstacle.BEFORE)
+        self.assertIn("over the limit", raised.exception.detail)
+        self.assertFalse((self.folder / "ran").exists())
+        self.assert_ended(1)
 
 
 class ConfigTest(LaunchCase):
@@ -305,35 +470,145 @@ class ConfigTest(LaunchCase):
 
 class StopTest(LaunchCase):
     def test_at_the_limit_the_whole_group_ends(self):
+        # What a shell leaves in the background ignores SIGINT.
         script = "sleep 60 & echo $$ $! > pids; wait"
         for turn in ({"turn": ("cpu",)}, {"own_turn": ("cpu",)}):
             with self.subTest(turn=turn):
-                run = self.launch(sh(script), limit=1.5, **turn).run
-                self.assertEqual((run.timed_out, run.exit_code), (True, 143))
-                for pid in self.started():
-                    wait_until(lambda: not alive(pid))
+                self.pids.unlink(missing_ok=True)
+                run = self.launch_to_the_limit(sh(script), ready=2, **turn).run
+                self.assertEqual((run.timed_out, run.exit_code), (True, 130))
+                self.assert_ended(2)
 
-    def test_what_ignores_sigterm_is_killed(self):
-        run = self.launch(sh('trap "" TERM; sleep 60 & echo $$ $! > pids; wait'), limit=1.5).run
+    def test_what_only_cleans_with_sigint(self):
+        script = f"trap 'kill $!; touch cleaned; exit 1' INT; {elsewhere('exec sleep 60')} & echo $$ >> pids; wait"
+        run = self.launch_to_the_limit(sh(script), ready=2, graces=(30, 30)).run
+        self.assertEqual((run.timed_out, run.exit_code), (True, 1))
+        self.assertTrue((self.folder / "cleaned").exists())
+        self.assert_ended(2)
+
+    def test_a_child_in_another_session_gets_sigterm_as_soon_as_the_group_ends(self):
+        child = elsewhere('trap "touch ended; exit" TERM; while :; do sleep 0.05; done')
+        began = time.monotonic()
+        self.launch_to_the_limit(sh(f"{child} & echo $$ >> pids; wait"), ready=2, graces=(60, 60))
+        self.assertLess(time.monotonic() - began, 40)
+        self.assertTrue((self.folder / "ended").exists())
+        self.assert_ended(2)
+
+    def test_behind_gvrun_the_command_gets_one_sigint(self):
+        self.launch_to_the_limit((sys.executable, "-ISBc", COUNTER), turn=("cpu",), graces=(30, 30))
+        self.assertEqual((self.folder / "got").read_text().split(), ["2"])
+
+    def test_gvrun_alone_gets_the_sigint(self):
+        with mock.patch.dict(os.environ, {"GVRUN_ALONE": "1"}):
+            run = self.launch_to_the_limit(("true",), turn=("cpu",), graces=(30, 30)).run
+        self.assertEqual((run.timed_out, run.exit_code), (True, 130))
+
+    def test_a_code_of_gvrun_at_the_limit_is_a_measure(self):
+        script = "trap 'exit 75' INT; sleep 60 & echo $$ > pids; wait"
+        run = self.launch_to_the_limit(sh(script), turn=("cpu",)).run
+        self.assertEqual((run.timed_out, run.exit_code), (True, 75))
+
+    def test_what_ignores_the_signals_is_killed(self):
+        script = f"trap '' INT TERM; {elsewhere('exec sleep 60')} & sleep 60 & echo $$ $! >> pids; wait"
+        run = self.launch_to_the_limit(sh(script), ready=3).run
         self.assertEqual((run.timed_out, run.exit_code), (True, 137))
-        for pid in self.started():
-            wait_until(lambda: not alive(pid))
+        self.assert_ended(3)
+
+    def test_an_interruption_of_the_wait_kills_at_once(self):
+        # It interrupts us when it gets the SIGINT of the limit.
+        script = f"trap 'kill -INT $PPID' INT; trap '' TERM; {elsewhere('exec sleep 60')} & echo $$ >> pids; " \
+                 "while :; do wait; done"
+        began = time.monotonic()
+        with self.assertRaises(KeyboardInterrupt):
+            self.launch_to_the_limit(sh(script), ready=2, graces=(60, 60))
+        self.assertLess(time.monotonic() - began, 40)
+        self.assert_ended(2)
+
+    def test_what_no_longer_descends_from_it_stays(self):
+        script = f"({elsewhere('exec sleep 60')} &); echo $$ >> pids; exec sleep 60"
+        self.launch_to_the_limit(sh(script), ready=2)
+        self.assertEqual([alive(pid) for pid in self.started()].count(True), 1)
 
     def test_a_child_has_the_grace_after_its_leader_ended(self):
-        child = "trap 'sleep 0.3; touch cleaned; exit' TERM; while :; do sleep 0.05; done"
+        child = "trap 'sleep 0.3; touch cleaned; exit' TERM; echo $$ > pids; while :; do sleep 0.05; done"
         (self.folder / "child").write_text(child)
-        run = self.launch(sh("sh child & echo $! > pids; wait"), limit=1.5).run
+        run = self.launch_to_the_limit(sh("sh child & wait"), graces=(0.2, 30)).run
         self.assertTrue(run.timed_out)
         self.assertTrue((self.folder / "cleaned").exists())
+
+    def test_an_error_once_the_leader_ended_ends_the_group(self):
+        test = self
+
+        class Broken(Machine):
+            def memory(self):
+                if len(test.started()) == 2:
+                    (test.folder / "looking").touch()
+                    wait_until(lambda: not alive(test.started()[0]))
+                    raise RuntimeError("in a look")
+                return memory()
+
+        script = "sleep 60 & echo $$ $! > pids; while [ ! -e looking ]; do sleep 0.02; done"
+        with self.assertRaisesRegex(RuntimeError, "in a look"):
+            self.launch(sh(script), Broken(home=str(self.home)))
+        self.assert_ended(2)
+
+    def test_a_signal_during_the_launch(self):
+        real = subprocess.Popen
+        got = []
+        self.handle(signal.SIGTERM, lambda number, _: got.append(number))
+        self.handle(signal.SIGHUP, signal.SIG_IGN)
+        handlers = [signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)]
+
+        def popen(*arguments, **options):
+            process = real(*arguments, **options)
+            self.pids.write_text(str(process.pid))
+            self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+            for number in signals:
+                signal.raise_signal(number)
+            return process
+
+        with mock.patch("subprocess.Popen", popen):
+            signals = [signal.SIGTERM]
+            self.assertEqual(self.launch(("true",)).run.exit_code, 0)
+            self.assertEqual(got, [signal.SIGTERM])
+            signals = [signal.SIGINT, signal.SIGTERM]
+            with self.assertRaises(KeyboardInterrupt):
+                self.launch(("sleep", "60"))
+        self.assertEqual(got, [signal.SIGTERM] * 2)
+        self.assert_ended(1)
+        self.assertEqual([signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)], handlers)
+
+    def test_a_number_that_passed_to_another_process_is_not_signalled(self):
+        process = subprocess.Popen(("sleep", "60"), cwd=self.folder)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        (number, start), _, _ = _look_up(process.pid)
+        with mock.patch("signal.pidfd_send_signal") as sent:
+            _signal((number, start - 1), signal.SIGKILL)
+            sent.assert_not_called()
+            _signal((number, start), signal.SIGKILL)
+            sent.assert_called_once()
+
+    def test_a_process_that_ends_while_proc_is_read(self):
+        real = os.listdir("/proc")
+        # Above the highest number that Linux gives.
+        with mock.patch("os.listdir", return_value=[*real, "4194305"]):
+            group, _ = _family(os.getpgrp(), {(4194305, 1)})
+        self.assertIn(os.getpid(), {number for number, _ in group})
+        _signal((4194305, 1), signal.SIGKILL)
 
     def test_an_interruption_or_an_error_of_a_look_leaves_nothing_running(self):
         ready = self.folder / "pids"
 
-        for error in (KeyboardInterrupt, RuntimeError):
+        for error in (KeyboardInterrupt, RuntimeError, FileNotFoundError):
 
             class Broken(Machine):
+                raised = False
+
                 def memory(self):
-                    if ready.exists() and len(ready.read_text().split()) == 2:
+                    # Only once: the look after the end must not hide that this one was taken for something else.
+                    if not self.raised and ready.exists() and len(ready.read_text().split()) == 2:
+                        self.raised = True
                         raise error("in a look")
                     return memory()
 
@@ -341,8 +616,7 @@ class StopTest(LaunchCase):
                 ready.unlink(missing_ok=True)
                 with self.assertRaisesRegex(error, "in a look"):
                     self.launch(sh("sleep 60 & echo $$ $! > pids; wait"), Broken(home=str(self.home)))
-                for pid in self.started():
-                    wait_until(lambda: not alive(pid))
+                self.assert_ended(2)
                 self.assertEqual(self.left_in_cache(), [])
 
 
