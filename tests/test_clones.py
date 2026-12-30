@@ -117,6 +117,9 @@ class OriginTest(Reading):
             "user:password@example.com/me/tool": "example.com/me/tool",
             "example.com:tool": "example.com:tool",
             "file:///srv/a@b/tool.git": "file:///srv/a@b/tool.git",
+            "/srv/a@b/c::d/tool": "/srv/a@b/c::d/tool",
+            "git@[::1]:me/tool": "[::1]:me/tool",
+            "[::1]:tool": "[::1]:tool",
             "../tool/": "../tool/",
             "tool": "tool",
         }
@@ -130,9 +133,98 @@ class OriginTest(Reading):
             "example.com/me/tool?token=password",
             "https://example.com",
             "/srv/repos/.",
+            "hg::https://user:password@example.com/me/tool",  # gw-allow-secret
+            "https://tok/en@example.com/me/tool",
+            "https://user:12/cret@example.com/me/tool",
+            "user:se/cret@example.com:me/tool",
+            "se/cret@example.com:me/tool",
+            "ext::ssh user:password@example.com me/tool",  # gw-allow-secret
+            "odd_scheme://user:se/cret@example.com/me/tool",
+            "https://tok/en#x@example.com/me/tool",
         ):
             with self.subTest(url=url):
                 self.configs((f'{ORIGIN}\turl = "{url}"\n',), ("", "", Reason.MALFORMED))
+
+    def test_a_name_to_label_it_when_it_is_not_known(self):
+        guesses = {
+            f"[include]\n\tpath = extra\n{CONFIG}": "tool",
+            f"{CONFIG}[url.x]\n\tinsteadOf = y\n": "tool",
+            f"nothing that git writes\n{CONFIG}": "tool",
+            f'[remote "x" ]\n\turl = me/other\n{CONFIG}': "tool",
+            f'{ORIGIN}\tfetch = x\n[remote "x" ]\n\turl = me/other\n': "",
+            f"{ORIGIN}\turl = me\\/tool\n": "tool",
+            f'{ORIGIN}\turl = "{URL}\n': "tool",
+            f"{ORIGIN}\turl =\n\turl = {URL}\n": "tool",
+            f"{ORIGIN}\turl = https://user:se/cret@example.com/me/tool\n": "tool",
+            f"{ORIGIN}\turl = hg::https://user:password@example.com/me/tool\n": "tool",  # gw-allow-secret
+            f"{ORIGIN}\turl = https://user:password@example.com\n": "",  # gw-allow-secret
+            f'{ORIGIN}\turl = "user:se#cret@example.com:tool"\n': "",
+            f"{ORIGIN}\turl = /srv/repos/.\n": "",
+            "[include]\n\tpath = extra\n": "",
+        }
+
+        def check(origin):
+            for number, (config, guess) in enumerate(guesses.items()):
+                with self.subTest(config=config):
+                    found = origin(f"/{number}")
+                    self.assertEqual(
+                        (found.name, found.url, found.error and found.error.reason, found.guess),
+                        ("", "", Reason.MALFORMED, guess),
+                    )
+
+        self.read({f"{number}/.git/config": config for number, config in enumerate(guesses)}, check)
+
+
+class BareTest(Reading):
+    OWN = "[extensions]\n\tworktreeConfig = true\n"
+
+    def bare(self, files, expected, name="tool", reason=None):
+        def check(origin):
+            found = origin("/at")
+            self.assertEqual((found.is_bare, found.name, found.error and found.error.reason), (expected, name, reason))
+
+        self.read(files, check)
+
+    def test_the_values_of_git(self):
+        for value, expected in {
+            "bare": True, "bare = true": True, "BARE = Yes": True, 'bare = "on"': True, "bare = 1": True,
+            "bare = false": False, "bare = no": False, "bare = off": False, "bare = 0": False, "bare =": False,
+            "bare = true\n\tbare = false": False,
+            "bare = true\n\tworktree = ../../code": False,
+        }.items():
+            with self.subTest(value=value):
+                self.bare({"at/.git/config": f"[core]\n\t{value}\n{CONFIG}"}, expected)
+        with self.subTest("not a value of git"):
+            self.bare({"at/.git/config": f"[core]\n\tbare = maybe\n{CONFIG}"}, False, "", Reason.MALFORMED)
+
+    def test_in_the_config_of_the_worktree(self):
+        bare = {"at/.git/config.worktree": "[core]\n\tbare = true\n"}
+        self.bare({"at/.git/config": f"{self.OWN}{CONFIG}", **bare}, True)
+        with self.subTest("that git does not read"):
+            self.bare({"at/.git/config": CONFIG, **bare}, False)
+        with self.subTest("that is not there"):
+            self.bare({"at/.git/config": f"{self.OWN}{CONFIG}"}, False)
+        with self.subTest("that is not understood"):
+            files = {"at/.git/config": f"{self.OWN}{CONFIG}", "at/.git/config.worktree": "nothing"}
+            self.bare(files, False, "", Reason.MALFORMED)
+        with self.subTest("that has the origin"):
+            self.bare({"at/.git/config": self.OWN, "at/.git/config.worktree": CONFIG}, False)
+
+    def test_through_a_pointer(self):
+        self.bare({"at/.git": "gitdir: ./.bare\n", "at/.bare/config": f"[core]\n\tbare = true\n{CONFIG}"}, True)
+
+    def test_not_its_worktrees(self):
+        for own in ("", self.OWN):
+            with self.subTest(own=own):
+                self.bare(
+                    {
+                        "at/.git": "gitdir: /store/worktrees/at\n",
+                        "store/worktrees/at/commondir": "../..\n",
+                        "store/config": f"[core]\n\tbare = true\n{own}{CONFIG}",
+                        "store/config.worktree": "[core]\n\tbare = true\n",
+                    },
+                    False,
+                )
 
 
 class PointerTest(Reading):
@@ -175,6 +267,26 @@ class PointerTest(Reading):
                     )
 
         self.read(files, check)
+
+    def test_a_submodule_of_a_clone_with_its_git_folder_apart(self):
+        code = "[core]\n\tworktree = ../../../../at\n"
+        for name, files, expected in (
+            ("in config", {"config": f"{code}{CONFIG}"}, True),
+            ("in config.worktree", {"config": f"{BareTest.OWN}{CONFIG}", "config.worktree": code}, True),
+            ("not a submodule", {"config": CONFIG}, False),
+        ):
+            with self.subTest(name):
+                def check(origin, expected=expected):
+                    found = origin("/at")
+                    self.assertEqual((found.name, found.submodule, found.error), ("tool", expected, None))
+
+                self.read({"at/.git": "gitdir: ../store/apart/modules/at\n",
+                           **{f"store/apart/modules/at/{file}": text for file, text in files.items()}}, check)
+        with self.subTest("a clone in a folder of that name"):
+            self.read(
+                {"modules/at/.git/config": f"{code}{CONFIG}"},
+                lambda origin: self.assertFalse(origin("/modules/at").submodule),
+            )
 
     def test_a_pointer_that_leads_nowhere(self):
         pointers = {

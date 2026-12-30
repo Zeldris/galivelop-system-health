@@ -53,21 +53,22 @@ def find(platform: Platform, repo_name: str, here: str, folder: str | None = Non
     one, the main clone beside it, or right in `here`. Raises NotFound.
 
     `here` is an absolute path, and a relative `folder` starts from it. No folder is looked for further than that,
-    nor beside a clone if it is not known whose it is.
+    nor beside a clone if it is not known whose it is. One that only keeps a bare repo has no code, so it is none.
     """
     if folder is not None:
         return _given(platform, repo_name, _real(platform, posixpath.join(here, folder)))
     here = _real(platform, here)
     enclosing = _enclosing(platform, here)
-    base = here
+    # A worktree can be far from its main one, which can be a bare one or that of a submodule, with nothing beside it.
+    bases = {here}
     if enclosing:
         root, origin = enclosing
         if origin.name == repo_name:
             return Checkout(root, origin.url)
-        base = origin.main or "/"
+        bases = {root, origin.main or "/"}
     found: dict[str, str] = {}
     problems: dict[str, ReadError] = {}
-    for parent in {here, posixpath.dirname(base)} if base != "/" else {here}:
+    for parent in {here, *(posixpath.dirname(base) for base in bases if base != "/")}:
         _clones(platform, repo_name, parent, found, problems)
     unread = tuple(problems[source] for source in sorted(problems))
     if len(found) == 1:
@@ -90,7 +91,7 @@ def _real(platform: Platform, path: str) -> str:
 
 def _given(platform: Platform, repo_name: str, path: str) -> Checkout:
     origin = _known(platform, path)
-    if origin is None:
+    if origin is None or origin.is_bare:
         raise NotFound(Problem.NOT_A_CHECKOUT, (path,))
     if origin.error:
         raise _unreadable(path, origin.error)
@@ -107,7 +108,7 @@ def _enclosing(platform: Platform, here: str) -> tuple[str, Origin] | None:
     path = here
     while True:
         origin = _known(platform, path)
-        if origin and not origin.submodule:
+        if origin and not origin.submodule and not origin.is_bare:
             if origin.error:
                 raise _unreadable(path, origin.error)
             return path, origin
@@ -135,7 +136,7 @@ def _clones(
         except ReadError as error:
             unread[error.source] = error
             continue
-        if origin is None or origin.worktree or origin.submodule:
+        if origin is None or origin.worktree or origin.submodule or origin.is_bare:
             continue
         if origin.error:
             unread[origin.error.source] = origin.error

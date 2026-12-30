@@ -139,7 +139,7 @@ class Walker:
     def _repo(self, path: str, folder: Folder) -> str:
         """The name of a repo: that of its remote `origin`, because a clone can be in a directory of any name."""
         origin = read_origin(self._platform, path, folder)
-        return origin.name or posixpath.basename(origin.main)
+        return origin.name or origin.guess or posixpath.basename(origin.main)
 
     def _text(self, path: str) -> str:
         try:

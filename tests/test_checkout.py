@@ -29,6 +29,31 @@ def apart(path: str) -> dict[str, str]:
     return {f"{path}/.git": "gitdir: /srv/store/apart\n", "srv/store/apart/config": config()}
 
 
+def bare(path: str, name: str = "tool") -> dict[str, str]:
+    """A folder that keeps a bare repo in `.git`, and its worktree `main` inside."""
+    text = config(f"git@example.com:someone/{name}.git").replace("bare = false", "bare = true")
+    return {
+        f"{path}/.git/config": text,
+        f"{path}/.git/worktrees/main/commondir": "../..\n",
+        f"{path}/main/.git": f"gitdir: /{path}/.git/worktrees/main\n",
+        f"{path}/main/src": None,
+        f"{path}/docs": None,
+    }
+
+
+def bare_by_pointer(path: str) -> dict[str, str]:
+    return {file.replace("/.git/", "/.bare/"): text and text.replace("/.git/", "/.bare/")
+            for file, text in bare(path).items()} | {f"{path}/.git": "gitdir: ./.bare\n"}
+
+
+def bare_by_worktree(path: str) -> dict[str, str]:
+    own = config().replace("\tbare = false\n", "") + "[extensions]\n\tworktreeConfig = true\n"
+    return {**bare(path), f"{path}/.git/config": own, f"{path}/.git/config.worktree": "[core]\n\tbare = true\n"}
+
+
+BARES = (bare, bare_by_pointer, bare_by_worktree)
+
+
 class Denying(SimulatedHost):
     """A host that is not let into what ends in one of these."""
 
@@ -197,6 +222,14 @@ class GivenFolderTest(CheckoutTest):
         for name in ("plain", "tool.git", "tool/src", "absent"):
             with self.subTest(name=name):
                 self.fails(files, "/", Problem.NOT_A_CHECKOUT, f"{AT}/{name}", (f"{AT}/{name}",))
+
+    def test_a_folder_that_only_keeps_a_bare_repo(self):
+        given = f"{AT}/tool"
+        for kind in BARES:
+            with self.subTest(kind.__name__):
+                files = kind("srv/work/tool")
+                self.fails(files, "/", Problem.NOT_A_CHECKOUT, given, (given,))
+                self.finds(files, "/", f"{given}/main", folder=f"{given}/main")
 
     def test_denied(self):
         given = f"{AT}/tool"
@@ -436,6 +469,57 @@ class HereTest(CheckoutTest):
         self.finds(files, f"{AT}/t", f"{AT}/t")
         with self.subTest("beside it does not count"):
             self.finds(files, AT, f"{AT}/b")
+
+    def test_a_folder_that_only_keeps_a_bare_repo(self):
+        for kind in BARES:
+            files = {**kind("srv/work/tool"), "srv/work/plain": None}
+            for here in (AT, f"{AT}/plain", f"{AT}/tool", f"{AT}/tool/docs"):
+                with self.subTest(kind.__name__, here=here):
+                    self.fails(files, here, Problem.NONE_FOUND)
+            for here in (f"{AT}/tool/main", f"{AT}/tool/main/src"):
+                with self.subTest(kind.__name__, here=here):
+                    self.finds(files, here, f"{AT}/tool/main")
+            with self.subTest(kind.__name__, beside="a clone"):
+                self.finds({**files, **clone("srv/work/normal")}, AT, f"{AT}/normal")
+
+    def test_a_bare_repo_whose_config_is_not_understood(self):
+        files = bare("srv/work/tool")
+        files["srv/work/tool/.git/config"] += "nothing that git writes\n"
+        error = (f"{AT}/tool/.git/config", Reason.MALFORMED)
+        self.fails(files, f"{AT}/tool", Problem.UNREADABLE, folders=(f"{AT}/tool",), unread=[error])
+        self.fails(files, AT, Problem.NONE_FOUND, unread=[error])
+
+    def test_beside_a_worktree_whose_main_one_is_a_store(self):
+        module = "srv/far/.git/modules/lib"
+        for name, store in (("submodule", module), ("bare", "srv/stores/lib.git")):
+            with self.subTest(name):
+                files = {
+                    f"{store}/config": config("https://example.com/someone/lib"),
+                    f"{store}/worktrees/tree/commondir": "../..\n",
+                    "srv/work/tree/.git": f"gitdir: /{store}/worktrees/tree\n",
+                    "srv/work/tree/src": None,
+                }
+                self.finds({**files, **clone("srv/work/tool")}, f"{AT}/tree/src", f"{AT}/tool")
+                self.fails(files, f"{AT}/tree/src", Problem.NONE_FOUND)
+
+    def test_beside_a_worktree_and_beside_its_main_one(self):
+        files = {**clone("srv/work/other", "other"), **worktree("tmp/tree", "srv/work/other"), **clone("tmp/tool")}
+        self.finds(files, "/tmp/tree", "/tmp/tool")
+        self.fails(
+            {**files, **clone("srv/work/tool")}, "/tmp/tree", Problem.SEVERAL, folders=(f"{AT}/tool", "/tmp/tool"),
+        )
+
+    def test_a_submodule_of_a_clone_with_its_git_folder_apart(self):
+        files = {
+            "srv/work/app/.git": "gitdir: /srv/store/app\n",
+            "srv/store/app/config": config("https://example.com/someone/app"),
+            "srv/work/app/tool/.git": "gitdir: ../../../store/app/modules/tool\n",
+            "srv/store/app/modules/tool/config": f"{config()}[core]\n\tworktree = ../../../../work/app/tool\n",
+        }
+        for here in (f"{AT}/app", f"{AT}/app/tool"):
+            with self.subTest(here=here):
+                self.fails(files, here, Problem.NONE_FOUND)
+                self.finds({**files, **clone("srv/work/b")}, here, f"{AT}/b")
 
     def test_names_that_are_not_utf8(self):
         name = "caf\udce9"

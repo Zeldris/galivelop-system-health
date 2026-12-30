@@ -212,6 +212,28 @@ class SurveyTest(SurveyCase):
 
         self.on({**steam_deck(), **files}, check)
 
+    def test_the_name_of_a_repo_whose_origin_is_not_certain(self):
+        there = "home/user/Desktop"
+        config = origin("https://user:password@example.com/someone/tool")  # gw-allow-secret
+        files = {
+            f"{there}/inc/.git/config": f"[include]\n\tpath = extra\n{config}",
+            f"{there}/ins/.git/config": f"{config}[url.x]\n\tinsteadOf = y\n",
+            f"{there}/odd/.git/config": f"nothing that git writes\n{config}",
+            f"{there}/helper/.git/config": config.replace("https:", "hg::https:"),
+            f"{there}/slash/.git/config": config.replace("password", "pass/word"),
+            f"{there}/keeper/.git/config": config.replace("bare = false", "bare = true"),
+            f"{there}/none/.git/config": "[include]\n\tpath = extra\n",
+        }
+
+        def check(found):
+            owners = {usage.area.path: usage.area.owner for usage in found.areas}
+            for name in ("inc", "ins", "odd", "helper", "slash", "keeper", "none"):
+                with self.subTest(name):
+                    self.assertEqual(owners[f"/{there}/{name}"], repo("none" if name == "none" else "tool"))
+            self.assertNotIn("word", json.dumps(document(found)))
+
+        self.on({**steam_deck(), **files}, check)
+
     def test_an_environment_with_anything_else_is_work(self):
         work = "home/user/Desktop/work"
         self.deck(
