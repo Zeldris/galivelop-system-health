@@ -8,6 +8,7 @@ import os
 import signal
 import sys
 import tempfile
+import threading
 import unittest
 from importlib import resources
 from pathlib import Path
@@ -680,6 +681,24 @@ class SignalTest(MeasureCase):
             with self.subTest(language):
                 code, _, err = self.measure(language=language)
                 self.assertEqual((code, err.count(text), err.count("\n")), (130, 1, 1))
+
+    def test_a_screen_that_takes_nothing_in_does_not_stop_the_stop(self):
+        taken, waits = threading.Event(), []
+        self.addCleanup(taken.set)
+
+        class Paused(io.StringIO):
+            def write(self, text):
+                if "stopping the task" in text:
+                    waits.append("blocked")
+                    waits.append("free" if taken.wait(20) else "gave up")
+                return super().write(text)
+
+        self.workload = sh("touch ran; exec sleep 60")
+        with mock.patch("gvsh.measure.TELL_SECONDS", 0.05):
+            self.measure("--limit", "0.01", err=Paused())
+        self.assertEqual(waits, ["blocked"])
+        self.assertTrue(self.ran())
+        self.assertEqual([run.timed_out for run in History(self.history).load().runs], [True])
 
     def test_what_an_interruption_leaves_is_told(self):
         self.workload = sh("kill -INT $PPID; exec sleep 60")

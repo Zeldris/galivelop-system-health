@@ -36,6 +36,8 @@ from gvsh.workloads import (
 from gvsh.workloads.catalog import OUT
 
 LIMIT_MINUTES = 60.0
+# How long the stop of a task waits for the screen to take the line that tells it.
+TELL_SECONDS = 1.0
 
 
 class BadUsage(Exception):
@@ -171,7 +173,10 @@ def _measure(platform: Platform, order: Order, texts: Texts, as_json: bool) -> i
             saved.append(None)
 
     def stopping() -> None:
-        _say(texts("measure.stopping"))
+        # Aside, as a screen that takes nothing in (a paused terminal) would leave the task running past its limit.
+        teller = threading.Thread(target=_say, args=(texts("measure.stopping"),), daemon=True)
+        teller.start()
+        teller.join(TELL_SECONDS)
 
     try:
         outcome = workloads.launch(

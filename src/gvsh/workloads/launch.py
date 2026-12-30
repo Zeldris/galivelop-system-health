@@ -125,8 +125,8 @@ def launch(
     stopping: Callable[[], None] = lambda: None,
 ) -> Outcome:
     """Runs the workload of `repo` in `folder`; `limit` are the seconds that it, and each `before`, may take. `save`
-    gets the run as soon as there is one: a signal waits until it is saved and `{out}` deleted. `stopping` is called
-    when a command has been told to end, which may take the two graces.
+    gets the run once `{out}` is deleted: a signal waits until both are done. `stopping` is called when a command has
+    been told to end, which may take the two graces; it must not block, as they start when it returns.
 
     Raises NotMeasured, ValueError for what the caller gave wrong, ReadError if the home cannot be told and OSError if
     the cache, the `{out}` folder or the log cannot be made. A KeyboardInterrupt comes as Interrupted. gvrun answers
@@ -209,8 +209,9 @@ def launch(
                     values=dict(values),
                     **sampler.figures(),
                 )
-                save(run)
+                # First the space: `{out}` may have filled the disk of the history.
                 _delete(out)
+                save(run)
     except BaseException as error:
         interruption = error if isinstance(error, KeyboardInterrupt) else None
         try:

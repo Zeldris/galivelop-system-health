@@ -416,6 +416,11 @@ class RunTest(LaunchCase):
                     self.launch(sh("exit 3"), save=given)
                 self.assertEqual((saved, raised.exception.left, self.left_in_cache()), ([3], None, []))
 
+    def test_it_is_saved_once_its_folder_gave_the_space_back(self):
+        left = []
+        self.launch(sh("exit 1"), save=lambda run: left.append(self.left_in_cache()))
+        self.assertEqual(left, [[]])
+
     def test_another_signal_does_not_cut_the_deletion(self):
         real = shutil.rmtree
 

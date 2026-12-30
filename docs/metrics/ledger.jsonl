@@ -331,3 +331,5 @@
 {"agent":"main","branch":"claude/sh-42-cargas","cacheRead":115260,"cacheWrite":659,"date":"2026-12-30","input":4,"model":"claude-opus-5-6","output":66,"recorded":"2026-12-30T16:03:13Z","refs":["SH-42"],"session":"651d2b7a"}
 {"agent":"gw-worker","branch":"claude/sh-42-cargas","cacheRead":249713,"cacheWrite":12382,"date":"2026-12-30","input":4,"model":"claude-opus-5-6","output":2934,"recorded":"2026-12-30T16:06:13Z","refs":["SH-42"],"session":"651d2b7a"}
 {"agent":"main","branch":"claude/sh-42-cargas","cacheRead":115919,"cacheWrite":454,"date":"2026-12-30","input":4,"model":"claude-opus-5-6","output":72,"recorded":"2026-12-30T16:06:13Z","refs":["SH-42"],"session":"651d2b7a"}
+{"agent":"gw-worker","branch":"claude/sh-42-cargas","cacheRead":137268,"cacheWrite":274205,"date":"2026-12-30","input":6,"model":"claude-opus-5-6","output":2730,"recorded":"2026-12-30T16:43:56Z","refs":["SH-42"],"session":"651d2b7a"}
+{"agent":"main","branch":"claude/sh-42-cargas","cacheRead":234435,"cacheWrite":4379,"date":"2026-12-30","input":4,"model":"claude-opus-5-6","output":2075,"recorded":"2026-12-30T16:43:56Z","refs":["SH-42"],"session":"651d2b7a"}
