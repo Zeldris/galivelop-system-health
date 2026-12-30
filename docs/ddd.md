@@ -173,6 +173,9 @@ sobreviven.
 
 **Artefactos:** `gvsh.report/0`, `gvsh.space/0`, `gvsh.plan/0`, `gvsh.receipt/0`, `gvsh.need/0`, `gvsh.measure/0`.
 Provisionales hasta que un repo los consuma.
+`gvsh.measure/0` es la salida de `gvsh measure --json`: de cada repo, sus medidas con su freno y cuál es la de partida, o por
+qué no tiene carga pesada. Con `<repo>` trae solo la recién hecha, o por qué no se midió. Lleva los valores que dio la
+persona, que pueden ser rutas: es para la propia máquina.
 `gvsh.need/0` es la salida de `gvsh needs --json`. Una necesidad puede admitir alternativas a la herramienta: una
 carpeta que la sustituye o un contenedor donde puede estar, que no se mira por dentro. Con una versión pedida vale
 cualquiera de las instaladas, en PATH o en los sitios del catálogo. De un sitio, `there` dice los bytes que hay.
@@ -198,6 +201,18 @@ momento. Hasta que exista `gvsh`, el cuaderno es [`docs/sudo.md`](sudo.md).
 **Medir una carga (D-13).** `gvsh measure <repo>` ejecuta la orden del propio repo, que deja allí lo suyo (su `target`, una
 imagen de prueba). Siempre es `ask`: enseña la orden, la carpeta y el turno, y pide un sí cada vez. Usa la variante corta
 si la hay.
+
+- **Uso:** `gvsh measure <repo> [--value NOMBRE=VALOR]… [--folder CARPETA] [--limit MINUTOS] [--json]`. `--value` da lo que
+  pide el catálogo (`values`); sin `--limit`, 60 minutos. Estas opciones sin repo son un error de uso.
+- **Carpeta:** la de `--folder`; si no, el clon donde se está; si no, los clones que hay a su lado. Su `origin` tiene que ser el
+  del repo. Con varios que valen no se elige: se dicen y se pide `--folder`.
+- **Permiso:** antes de lanzar enseña las órdenes (también las de `before`), la carpeta, el turno, el tiempo máximo, lo que
+  cambia fuera de lo normal y los avisos. Lee la respuesta de la entrada estándar; sin respuesta, es que no. No hay opción
+  para saltárselo. Con `--json`, lo que enseña y la pregunta van por la salida de errores.
+- **Resultado:** toda medida se guarda, también la que falla o se corta por tiempo, que no vale como partida. Dice el freno, lo
+  que no se pudo leer o juzgar, dónde quedó la salida y, si la carga falló, si un disco o `/tmp` ya estaban llenos antes.
+- **Código de salida:** 0, medida y acabó bien, o el repo no tiene carga pesada; 1, no se midió, la carga falló o no se pudo
+  guardar; 2, error de uso; 130, interrumpida.
 
 **Procesos (D-7).** Uno está **parado** si no tiene turno en `gvrun`, no ha gastado CPU, GPU ni disco durante un rato, no
 atiende a nadie y el catálogo lo marca como cerrable. Entonces `gvsh` puede cerrarlo, pidiéndole que termine y sin
