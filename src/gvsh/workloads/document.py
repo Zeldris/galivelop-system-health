@@ -79,6 +79,7 @@ def document(
     is always decided over what is stored.
     """
     shown = stored.runs if runs is None else runs
+    listed = {repo.name for repo in repos}
     return {
         "kind": KIND,
         "at": at.isoformat(),
@@ -92,5 +93,6 @@ def document(
             for repo in repos
         ],
         "unreadable": list(stored.unreadable),
+        "unlisted": sorted({utf8(run.repo) for run in shown if run.repo not in listed}),
         "attempt": None if attempt is None else _attempt(attempt),
     }

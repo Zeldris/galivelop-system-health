@@ -64,8 +64,11 @@ class DocumentTest(unittest.TestCase):
         self.assertEqual([brake["bottleneck"] for brake in entry["full_before"]], ["tmp"])
 
     def test_runs_of_a_repo_no_longer_in_the_catalogue(self):
-        found = self.build(made(repo="gone"))
-        self.assertEqual(sum(len(repo["runs"]) for repo in found["repos"]), 0)
+        found = self.build(made(repo="z"), made(repo="gone\udcff"), made(repo="z"), made())
+        self.assertEqual(sum(len(repo["runs"]) for repo in found["repos"]), 1)
+        self.assertEqual(found["unlisted"], ["gone\\xff", "z"])
+        self.assertEqual(self.build(made())["unlisted"], [])
+        self.assertEqual(self.build(made(repo="z"), repos=[ADE], runs=[made()])["unlisted"], [])
 
     def test_one_baseline_for_each_set_of_values(self):
         runs = [

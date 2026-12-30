@@ -9,6 +9,7 @@ from gvsh.workloads import (
     Bottleneck,
     Caution,
     Figure,
+    Heat,
     NoWorkload,
     Obstacle,
     Room,
@@ -65,7 +66,9 @@ class PageTest(unittest.TestCase):
         self.assertEqual(shown.count("Baseline ("), 1)
 
     def test_runs_of_a_repo_no_longer_in_the_catalogue(self):
-        self.assertEqual(page(made(repo="gone")), page())
+        shown = page(made(repo="gone"), made(repo="a\x1b"), made(repo="gone"))
+        self.assertEqual(shown, f"{page()}\n\nMeasured but no longer in the catalogue: a\\x1b, gone")
+        self.assertNotIn("catalogue", page(made()))
 
     def test_why_it_is_not_a_baseline(self):
         cases = [
@@ -108,6 +111,40 @@ class PageTest(unittest.TestCase):
         self.assertNotIn("Already nearly full", one(tmp=full))
         self.assertNotIn("Already nearly full", one(exit_code=1))
 
+    def test_full_before_tells_what_was_free_at_the_start(self):
+        disks = {"/a": Room(1000, 500, 1), "/b": Room(1000, 20, 19)}
+        shown = one(exit_code=1, disks=disks)
+        self.assertIn("Already nearly full before: disk /b: 2.0% was free, under 5%", shown)
+        self.assertIn(
+            "Ya estaban casi llenos antes: disco /b: había libre un 2,0 %, menos del 5 %",
+            one("es", exit_code=1, disks=disks),
+        )
+
+    def test_leftovers_of_before(self):
+        for language, text in (("en", "It may have used leftovers from before."), ("es", "restos de antes")):
+            with self.subTest(language=language):
+                self.assertIn(text, one(language, fresh=False))
+                self.assertNotIn(text, one(language))
+
+    def test_rounding_does_not_reach_the_threshold(self):
+        self.assertIn("4.96% was left free, under 5%", one(memory_least=496, memory_total=10000))
+        self.assertIn("4.999% was left free", one(memory_least=4999, memory_total=100000))
+        self.assertIn("4.96 °C from its limit (margin: 5 °C)", one(temperatures={"cpu": Heat(95.04, 100)}))
+        self.assertIn(
+            "9.96% was free, under 10%",
+            render_run(
+                made(exit_code=1, tmp=Room(10000, 996, 996)),
+                THRESHOLDS._replace(room_free_percent=10),
+                Texts("en"),
+            ),
+        )
+
+    def test_a_sensor_over_its_limit(self):
+        hot = {"cpu": Heat(104.5, 100)}
+        self.assertIn("temperature cpu: it went 4.5 °C over its limit", one(temperatures=hot))
+        self.assertIn("temperatura cpu: pasó su límite en 4,5 °C", one("es", temperatures=hot))
+        self.assertIn("went 0.02 °C over", one(temperatures={"cpu": Heat(100.02, 100)}))
+
     def test_unreadable_lines(self):
         shown = page(unreadable=(2, 5))
         self.assertIn("With a heavy task and no measure that can be read: galivelop-ade", shown)
@@ -147,6 +184,8 @@ class PageTest(unittest.TestCase):
                         self.assertTrue(texts(f"measure.{key}.{code.value}"))
             for figure in Figure:
                 self.assertIn("7", texts(f"measure.figure.{figure.value}", value="7", threshold="9"))
+            for key in ("over", "free_before"):
+                self.assertIn("7", texts(f"measure.figure.{key}", value="7", threshold="9"))
 
 
 if __name__ == "__main__":

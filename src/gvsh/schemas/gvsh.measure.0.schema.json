@@ -8,6 +8,7 @@
     "at",
     "repos",
     "unreadable",
+    "unlisted",
     "attempt"
   ],
   "properties": {
@@ -63,6 +64,14 @@
       "items": {
         "type": "integer",
         "minimum": 1
+      }
+    },
+    "unlisted": {
+      "$comment": "The repos with runs to show that are not among `repos`, sorted; their runs are not shown.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "attempt": {
@@ -452,7 +461,7 @@
           }
         },
         "full_before": {
-          "$comment": "Disks and /tmp short of room without this run filling them: not brakes.",
+          "$comment": "Disks and /tmp already short of room at the start, filled further or not; `value` is the percent free then. One may be among `brakes` too.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/brake"

@@ -68,26 +68,47 @@ def _named(found: Brake | Unjudged, texts: Texts, home: str | None) -> str:
     return name if found.subject is None else f"{name} {_path(found.subject, home)}"
 
 
-def _proof(brake: Brake, texts: Texts) -> str:
-    def amount(value: float) -> str:
+def _side(value: float, threshold: float) -> tuple[bool, bool]:
+    return value < threshold, value > threshold
+
+
+def _near(value: float, threshold: float, texts: Texts) -> str:
+    """As `number`, with the decimals it takes to stay on the side of `threshold` where `value` is."""
+    decimals = 1
+    while decimals < 17 and _side(float(f"{value:.{decimals}f}"), threshold) != _side(value, threshold):
+        decimals += 1
+    if decimals == 1:
+        return number(value, texts)
+    return f"{value:.{decimals}f}".replace(".", texts("format.decimal_mark"))
+
+
+def _proof(brake: Brake, texts: Texts, key: str | None = None) -> str:
+    """`key` is the text that says it, if not that of its figure."""
+
+    def amount(value: float, threshold: float) -> str:
         if brake.figure is Figure.EXIT:
             return str(int(value))
         if brake.figure is Figure.MARGIN:
-            return f"{number(value, texts)} °C"
-        return texts("format.percent", number=number(value, texts))
+            return f"{_near(value, threshold, texts)} °C"
+        return texts("format.percent", number=_near(value, threshold, texts))
 
-    key = f"measure.figure.{brake.figure.value}"
-    return texts(key, value=amount(brake.value), threshold=amount(brake.threshold))
+    threshold = amount(brake.threshold, brake.threshold)
+    if brake.figure is Figure.MARGIN and brake.value < 0:
+        return texts("measure.figure.over", value=amount(-brake.value, 0))
+    key = key or f"measure.figure.{brake.figure.value}"
+    return texts(key, value=amount(brake.value, brake.threshold), threshold=threshold)
 
 
-def _brake(brake: Brake, texts: Texts, home: str | None) -> str:
-    return f"{_named(brake, texts, home)}: {_proof(brake, texts)}"
+def _brake(brake: Brake, texts: Texts, home: str | None, key: str | None = None) -> str:
+    return f"{_named(brake, texts, home)}: {_proof(brake, texts, key)}"
 
 
 def _details(run: Run, thresholds: Thresholds, texts: Texts, home: str | None) -> Iterator[str]:
     invalid = list(_invalid(run, texts))
     if invalid:
         yield texts("measure.invalid", reasons=", ".join(invalid))
+    if not run.fresh:
+        yield texts("measure.not_fresh")
     judged = judge(run, thresholds)
     if judged.brakes:
         yield texts("measure.brake", brake=_brake(judged.brakes[0], texts, home))
@@ -108,7 +129,7 @@ def _details(run: Run, thresholds: Thresholds, texts: Texts, home: str | None) -
         ]
         yield texts("measure.unread", items=", ".join(items))
     if run.exit_code or run.timed_out:
-        full = [_brake(brake, texts, home) for brake in full_before(run, thresholds)]
+        full = [_brake(brake, texts, home, "measure.figure.free_before") for brake in full_before(run, thresholds)]
         if full:
             yield texts("measure.full_before", items="; ".join(full))
 
@@ -164,6 +185,10 @@ def render(
         blocks.append(texts(key, repos=", ".join(unmeasured)))
     if without:
         blocks.append("\n".join([texts("measure.without"), *without]))
+    listed = {repo.name for repo in repos}
+    unlisted = sorted({run.repo for run in stored.runs if run.repo not in listed})
+    if unlisted:
+        blocks.append(texts("measure.unlisted", repos=", ".join(map(plain, unlisted))))
     if stored.unreadable:
         blocks.append(texts("measure.unreadable", lines=", ".join(map(str, stored.unreadable))))
     return "\n\n".join(blocks)
